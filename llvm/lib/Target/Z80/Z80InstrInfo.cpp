@@ -1994,13 +1994,65 @@ bool Z80InstrInfo::isReMaterializableImpl(const MachineInstr &MI) const {
   return TargetInstrInfo::isReMaterializableImpl(MI);
 }
 
+// A virtual F8 register will be allocated to F, but physical liveness cannot
+// see it, and LiveIntervals is not available here. Work out whether one may be
+// live before I. Registers defined in one block and used in that block or its
+// only successor (as conditional call folding makes) are checked exactly; any
+// other F8 register is assumed live everywhere.
+static bool mayF8VirtRegBeLiveAt(const MachineBasicBlock &MBB,
+                                 MachineBasicBlock::const_iterator I) {
+  const MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
+  for (unsigned Idx = 0, E = MRI.getNumVirtRegs(); Idx != E; ++Idx) {
+    Register Reg = Register::index2VirtReg(Idx);
+    const TargetRegisterClass *RC = MRI.getRegClassOrNull(Reg);
+    if (!RC || !Z80::F8RegClass.hasSubClassEq(RC) || MRI.reg_nodbg_empty(Reg))
+      continue;
+    const MachineBasicBlock *DefMBB = nullptr, *UseMBB = nullptr;
+    for (const MachineOperand &MO : MRI.reg_nodbg_operands(Reg)) {
+      const MachineBasicBlock *&Seen = MO.isDef() ? DefMBB : UseMBB;
+      const MachineBasicBlock *Parent = MO.getParent()->getParent();
+      if (Seen && Seen != Parent)
+        return true;
+      Seen = Parent;
+    }
+    if (!DefMBB || !UseMBB)
+      return true;
+    if (DefMBB == UseMBB) {
+      // A use before the first def would make it live around a loop.
+      for (const MachineInstr &MI : *DefMBB) {
+        if (MI.readsVirtualRegister(Reg))
+          return true;
+        if (MI.definesRegister(Reg, /*TRI=*/nullptr))
+          break;
+      }
+    } else if (UseMBB->pred_size() != 1 || *UseMBB->pred_begin() != DefMBB) {
+      return true;
+    }
+    if (&MBB != DefMBB && &MBB != UseMBB)
+      continue;
+    // Step backward from the end of MBB to I; live out only to UseMBB.
+    bool Live = &MBB == DefMBB && DefMBB != UseMBB;
+    for (auto J = MBB.end(); J != I;) {
+      --J;
+      if (J->definesRegister(Reg, /*TRI=*/nullptr))
+        Live = false;
+      if (J->readsVirtualRegister(Reg))
+        Live = true;
+    }
+    if (Live)
+      return true;
+  }
+  return false;
+}
+
 void Z80InstrInfo::reMaterialize(MachineBasicBlock &MBB,
                                  MachineBasicBlock::iterator I, Register DstReg,
                                  unsigned SubIdx,
                                  const MachineInstr &Orig) const {
   if (!Orig.modifiesRegister(Z80::F, &RI) ||
-      MBB.computeRegisterLiveness(&RI, Z80::F, I) ==
-          MachineBasicBlock::LQR_Dead)
+      (MBB.computeRegisterLiveness(&RI, Z80::F, I) ==
+           MachineBasicBlock::LQR_Dead &&
+       !mayF8VirtRegBeLiveAt(MBB, I)))
     return TargetInstrInfo::reMaterialize(MBB, I, DstReg, SubIdx, Orig);
   // The instruction clobbers F. Re-materialize as LDri to avoid side effects.
   unsigned Opc;
