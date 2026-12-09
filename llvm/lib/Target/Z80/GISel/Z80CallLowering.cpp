@@ -721,11 +721,8 @@ bool Z80CallLowering::lowerCallImpl(MachineIRBuilder &MIRBuilder,
   }
 
   SmallVector<ArgInfo, 8> InArgs;
-  if (!Info.OrigRet.Ty->isVoidTy()) {
-    if (Info.OrigRet.Regs.size() > 1)
-      return false;
+  if (!Info.OrigRet.Ty->isVoidTy())
     splitToValueTypes(Info.OrigRet, InArgs, DL, Info.CallConv);
-  }
 
   bool IsConditional = Cond != Z80::COND_INVALID;
   bool CanTailCallOpt =
