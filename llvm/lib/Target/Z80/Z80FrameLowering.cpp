@@ -550,17 +550,18 @@ void Z80FrameLowering::emitEpilogue(MachineFunction &MF,
 
   const TargetRegisterClass *ScratchRC =
       Is24Bit ? &Z80::A24RegClass : &Z80::A16RegClass;
-  TargetRegisterClass::iterator ScratchReg = ScratchRC->begin();
-  for (; ScratchReg != ScratchRC->end(); ++ScratchReg) {
-    if (!MBBI->readsRegister(TRI->getSubReg(*ScratchReg, Z80::sub_low), TRI))
+  Register IXReg = Is24Bit ? Z80::UIX : Z80::IX;
+  Register ScratchReg;
+  for (MCPhysReg Reg : *ScratchRC) {
+    if (Reg == IXReg && !isFPSaved(MF))
+      continue;
+    if (!MBBI->readsRegister(Reg, TRI)) {
+      ScratchReg = Reg;
       break;
+    }
   }
-  assert(ScratchReg != ScratchRC->end() &&
-         "Could not allocate a scratch register!");
   bool HasFP = hasFP(MF);
   int64_t FrameBias = HasFP ? ensureFramePointerBias(MF) : 0;
-  assert((HasFP || *ScratchReg != TRI->getFrameRegister(MF)) &&
-         "Cannot allocate csr as scratch register!");
 
   // skip callee-saved restores
   while (MBBI != MBB.begin())
@@ -570,34 +571,36 @@ void Z80FrameLowering::emitEpilogue(MachineFunction &MF,
     }
 
   // consume stack adjustment
-  while (MBBI != MBB.begin()) {
-    MachineBasicBlock::iterator PI = std::prev(MBBI);
-    unsigned Opc = PI->getOpcode();
-    if ((Opc == Z80::POP24r || Opc == Z80::POP16r) &&
-        PI->getOperand(0).isDead()) {
-      StackSize += SlotSize;
-    } else if (Opc == Z80::LD24sa || Opc == Z80::LD16sa) {
-      bool Is24Bit = Opc == Z80::LD24sa;
-      unsigned Reg = PI->getOperand(0).getReg();
-      if (PI == MBB.begin())
+  if (ScratchReg) {
+    while (MBBI != MBB.begin()) {
+      MachineBasicBlock::iterator PI = std::prev(MBBI);
+      unsigned Opc = PI->getOpcode();
+      if ((Opc == Z80::POP24r || Opc == Z80::POP16r) &&
+          PI->getOperand(0).isDead()) {
+        StackSize += SlotSize;
+      } else if (Opc == Z80::LD24sa || Opc == Z80::LD16sa) {
+        bool Is24Bit = Opc == Z80::LD24sa;
+        unsigned Reg = PI->getOperand(0).getReg();
+        if (PI == MBB.begin())
+          break;
+        MachineBasicBlock::iterator AI = std::prev(PI);
+        Opc = AI->getOpcode();
+        if (AI == MBB.begin() || Opc != (Is24Bit ? Z80::ADD24as : Z80::ADD16as) ||
+            AI->getOperand(0).getReg() != Reg ||
+            AI->getOperand(1).getReg() != Reg)
+          break;
+        MachineBasicBlock::iterator LI = std::prev(AI);
+        Opc = LI->getOpcode();
+        if (Opc != (Is24Bit ? Z80::LD24ri : Z80::LD16ri) ||
+            LI->getOperand(0).getReg() != Reg)
+          break;
+        StackSize += LI->getOperand(1).getImm();
+        LI->removeFromParent();
+        AI->removeFromParent();
+      } else
         break;
-      MachineBasicBlock::iterator AI = std::prev(PI);
-      Opc = AI->getOpcode();
-      if (AI == MBB.begin() || Opc != (Is24Bit ? Z80::ADD24as : Z80::ADD16as) ||
-          AI->getOperand(0).getReg() != Reg ||
-          AI->getOperand(1).getReg() != Reg)
-        break;
-      MachineBasicBlock::iterator LI = std::prev(AI);
-      Opc = LI->getOpcode();
-      if (Opc != (Is24Bit ? Z80::LD24ri : Z80::LD16ri) ||
-          LI->getOperand(0).getReg() != Reg)
-        break;
-      StackSize += LI->getOperand(1).getImm();
-      LI->removeFromParent();
-      AI->removeFromParent();
-    } else
-      break;
-    PI->removeFromParent();
+      PI->removeFromParent();
+    }
   }
 
   // FrameReg is biased in prologue by -FrameBias. To restore SP from FrameReg
@@ -620,9 +623,12 @@ void Z80FrameLowering::emitEpilogue(MachineFunction &MF,
         .addCFIIndex(MF.addFrameInst(MCCFIInstruction::cfiDefCfa(
             nullptr, TRI->getDwarfRegNum(TRI->getStackRegister(), true),
             StackSize + SlotSize)));
-  BuildStackAdjustment(MF, MBB, MBBI, DL, *ScratchReg, StackSize,
-                       HasFP ? int(RestoreFromFP) : -1,
-                       MachineInstr::FrameDestroy, MFI.hasVarSizedObjects());
+  if (StackSize || MFI.hasVarSizedObjects()) {
+    assert(ScratchReg && "Could not allocate a scratch register!");
+    BuildStackAdjustment(MF, MBB, MBBI, DL, ScratchReg, StackSize,
+                         HasFP ? int(RestoreFromFP) : -1,
+                         MachineInstr::FrameDestroy, MFI.hasVarSizedObjects());
+  }
   if (MF.needsFrameMoves())
     BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
         .addCFIIndex(MF.addFrameInst(MCCFIInstruction::cfiDefCfa(
@@ -711,10 +717,18 @@ shouldUseAltFP(MachineFunction &MF, MCRegister AltFPReg,
   }
   if (!MF.getRegInfo().isPhysRegUsed(Z80::UIY))
     return Z80MachineFunctionInfo::AFPM_Full;
-  MachineBasicBlock::iterator LastFrameIdx;
+  MCRegister HLReg = AltFPReg == Z80::UIY ? Z80::UHL : Z80::HL;
+  // Epilogue stack cleanup needs a free register in A24/A16; if a return reads
+  // both HL and IY, IX must be saved as the frame pointer.
+  bool NeedsEpilogueScratch =
+      MF.getFrameInfo().estimateStackSize(MF) != 0 ||
+      MF.getInfo<Z80MachineFunctionInfo>()->getHasIllegalLEA();
   bool AltFPModified = false;
   for (const MachineBasicBlock &MBB : MF) {
     for (const MachineInstr &MI : MBB) {
+      if (NeedsEpilogueScratch && MI.isReturn() &&
+          MI.readsRegister(HLReg, TRI) && MI.readsRegister(AltFPReg, TRI))
+        return Z80MachineFunctionInfo::AFPM_None;
       if (AltFPModified) {
         for (const MachineOperand &MO : MI.operands())
           if (MO.isFI() || (MO.isRegMask() && MO.clobbersPhysReg(AltFPReg)))
