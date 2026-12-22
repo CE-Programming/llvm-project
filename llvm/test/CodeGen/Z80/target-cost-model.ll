@@ -137,3 +137,12 @@ define i8 @other_address_space(ptr addrspace(1) %p) {
   %v = load i8, ptr addrspace(1) %p, align 1
   ret i8 %v
 }
+
+define void @word_ops(i16 %x) {
+; ADL-LABEL: function 'word_ops'
+; ADL: costs of 7 for: %signed = ashr i16
+; ADL: costs of 9 for: %top = lshr i16
+  %signed = ashr i16 %x, 8
+  %top = lshr i16 %x, 13
+  ret void
+}

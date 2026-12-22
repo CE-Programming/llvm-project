@@ -129,6 +129,53 @@ static void applyMaskedXorCompare(MachineInstr &MI, MachineIRBuilder &Builder,
   MI.eraseFromParent();
 }
 
+static bool matchWordShift(MachineInstr &MI, MachineRegisterInfo &MRI,
+                           const Z80Subtarget &STI, GISelValueTracking &VT,
+                           std::function<void(MachineIRBuilder &)> &MatchInfo) {
+  Register Dst = MI.getOperand(0).getReg();
+  LLT Ty = MRI.getType(Dst);
+  if (!STI.has24BitEZ80Ops() || Ty != LLT::scalar(16))
+    return false;
+  Register Wide = MI.getOperand(1).getReg();
+  if (!MRI.hasOneNonDBGUse(Wide))
+    return false;
+  Register X, Amt;
+  LLT WideTy = MRI.getType(Wide);
+  if (!WideTy.isScalar() || WideTy.getSizeInBits() <= 16 ||
+      WideTy.getSizeInBits() > 24)
+    return false;
+  int64_t K;
+  if (WideTy != LLT::scalar(24) &&
+      mi_match(Wide, MRI, m_GLShr(m_Reg(X), m_ICst(K))) &&
+      MRI.getVRegDef(X)->getOpcode() == TargetOpcode::G_MUL) {
+    // When only a word of the shifted product is needed, the upper bits
+    // introduced by widening the multiply cannot reach the result.
+    if (K < 1 || K > int64_t(WideTy.getSizeInBits()) - 16)
+      return false;
+    MatchInfo = [=, &MI](MachineIRBuilder &B) {
+      B.setInstrAndDebugLoc(MI);
+      LLT Native = LLT::scalar(24);
+      auto Product = B.buildAnyExt(Native, X);
+      auto Shift = B.buildConstant(LLT::scalar(8), K);
+      B.buildTrunc(Dst, B.buildLShr(Native, Product, Shift));
+    };
+    return true;
+  }
+  // Undo integer promotion only when the shift is defined at word width
+  // and the extension supplies the same fill bits as the narrow shift.
+  unsigned Opc = MRI.getVRegDef(Wide)->getOpcode();
+  if (!(mi_match(Wide, MRI, m_GLShr(m_GZExt(m_Reg(X)), m_Reg(Amt))) ||
+        mi_match(Wide, MRI, m_GAShr(m_GSExt(m_Reg(X)), m_Reg(Amt))) ||
+        mi_match(Wide, MRI, m_GShl(m_GZExt(m_Reg(X)), m_Reg(Amt)))) ||
+      MRI.getType(X) != Ty || VT.getKnownBits(Amt).countMaxActiveBits() > 4)
+    return false;
+  MatchInfo = [=, &MI](MachineIRBuilder &B) {
+    B.setInstrAndDebugLoc(MI);
+    B.buildInstr(Opc, {Dst}, {X, Amt});
+  };
+  return true;
+}
+
 static bool matchByteShift(MachineInstr &MI, MachineRegisterInfo &MRI,
                            const Z80Subtarget &STI, ByteShiftInfo &Info) {
   if (!STI.has24BitEZ80Ops() || !z80UseByteShifts())

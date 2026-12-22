@@ -113,6 +113,21 @@ def z80_extending_loads : GICombineRule<
     Helper.applyCombineExtendingLoads(*${root}, ${matchinfo});
   }])>;
 
+// Only narrow to whole bytes. An i17 load, for example, has no native
+// register class and must retain the original load and truncation.
+def z80_narrow_load : GICombineRule<
+  (defs root:$mi, narrow_load_matchdata:$matchinfo),
+  (match (wip_match_opcode G_TRUNC):$mi,
+         [{ return MRI.getType(${mi}->getOperand(0).getReg()).isByteSized() &&
+                   Helper.matchNarrowLoad(*${mi}, ${matchinfo}); }]),
+  (apply [{ Helper.applyNarrowLoad(*${mi}, ${matchinfo}); }])>;
+
+def z80_word_shift : GICombineRule<
+  (defs root:$root, build_fn_matchinfo:$matchinfo),
+  (match (wip_match_opcode G_TRUNC):$root,
+         [{ return matchWordShift(*${root}, MRI, STI, *VT, ${matchinfo}); }]),
+  (apply [{ Helper.applyBuildFn(*${root}, ${matchinfo}); }])>;
+
 def z80_mul_by_3 : GICombineRule<
   (defs root:$dst),
   (match (G_MUL $dst, $x, 3),
@@ -124,15 +139,15 @@ def Z80PreLegalizerCombiner
     : GICombiner<"Z80PreLegalizerCombinerImpl", [
         and_ext, and_or_disjoint_mask, cast_combines, combine_ext_or_trunc,
         combine_identity, masked_xor_compare,
-        narrow_byte_shift, combine_trunc_shift, constant_fold, z80_const_combines,
-        z80_div_rem_to_divrem,
+        narrow_byte_shift, z80_word_shift, combine_trunc_shift, constant_fold,
+        z80_const_combines, z80_div_rem_to_divrem,
         flip_cmp_cond,
         flip_setcc_cond, form_bitfield_extract, funnel_shift,
         funnel_shift_combines, hoist_logic_op_with_same_opcode_hands,
         z80_identity_combines, z80_intdiv_combines, known_bits_simplifications,
         load_or_combine, lower_is_power_of_two, merge_of_x_and_undef,
         merge_of_x_and_zero, merge_unmerge, mulh_combines, z80_mul_by_3,
-        narrow_count_zext, narrow_icmp, narrow_load, narrow_op, not_cmp_fold,
+        narrow_count_zext, narrow_icmp, z80_narrow_load, narrow_op, not_cmp_fold,
         opt_brcond_by_inverting_cond, or_to_add, overflow_combines, phi_combines,
         ptr_add_const_immed, ptr_add_global_immed, ptr_add_immed_chain,
         select_combines, sext_to_zext,
