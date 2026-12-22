@@ -1,0 +1,60 @@
+# NOTE: Do not autogenerate
+# RUN: llc -mtriple=ez80 -run-pass=postrapseudos -verify-machineinstrs %s -o - | FileCheck %s
+
+--- |
+  define void @from_index() { ret void }
+  define void @to_index() optsize { ret void }
+  define void @keep_upper() { ret void }
+  define void @keep_index_upper() optsize { ret void }
+...
+---
+name: from_index
+tracksRegLiveness: true
+# CHECK-LABEL: name: from_index
+# CHECK: $uhl = LEA24ro undef $uiy, 0, implicit killed $iy
+body: |
+  bb.0:
+    liveins: $iy
+    $hl = COPY killed $iy
+    RET24 implicit $hl, implicit-def $spl, implicit $spl
+...
+---
+name: to_index
+tracksRegLiveness: true
+# CHECK-LABEL: name: to_index
+# CHECK: PUSH24r undef $uhl
+# CHECK-NEXT: CFI_INSTRUCTION adjust_cfa_offset 3
+# CHECK-NEXT: $uiy = POP24r
+# CHECK-NEXT: CFI_INSTRUCTION adjust_cfa_offset -3
+body: |
+  bb.0:
+    liveins: $hl
+    $iy = COPY killed $hl, implicit-def $uiy
+    RET24 implicit $uiy, implicit-def $spl, implicit $spl
+...
+---
+name: keep_upper
+tracksRegLiveness: true
+# CHECK-LABEL: name: keep_upper
+# CHECK-NOT: LEA24ro
+# CHECK: LD8
+# CHECK: RET24
+body: |
+  bb.0:
+    liveins: $iy, $ubc
+    $bc = COPY killed $iy
+    RET24 implicit $ubc, implicit-def $spl, implicit $spl
+...
+---
+name: keep_index_upper
+tracksRegLiveness: true
+# CHECK-LABEL: name: keep_index_upper
+# CHECK-NOT: PUSH24r
+# CHECK: LD8
+# CHECK: RET24
+body: |
+  bb.0:
+    liveins: $bc, $uiy
+    $iy = COPY killed $bc, implicit $uiy, implicit-def $uiy
+    RET24 implicit $uiy, implicit-def $spl, implicit $spl
+...

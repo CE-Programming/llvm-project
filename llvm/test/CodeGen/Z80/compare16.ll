@@ -877,8 +877,7 @@ define void @icmp.slt.i16(i16, i16) {
 ; EZ80-NEXT:    add.sis iy, de
 ; EZ80-NEXT:    add.sis hl, de
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    ld e, iyl
-; EZ80-NEXT:    ld d, iyh
+; EZ80-NEXT:    lea de, iy + 0
 ; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
 ; EZ80-NEXT:    call c, _external
@@ -1048,8 +1047,7 @@ define void @icmp.sle.i16(i16, i16) {
 ; EZ80-NEXT:    add.sis iy, de
 ; EZ80-NEXT:    add.sis hl, de
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    ld e, iyl
-; EZ80-NEXT:    ld d, iyh
+; EZ80-NEXT:    lea de, iy + 0
 ; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
 ; EZ80-NEXT:    call nc, _external
@@ -1222,8 +1220,7 @@ define void @icmp.sgt.i16(i16, i16) {
 ; EZ80-NEXT:    add.sis iy, de
 ; EZ80-NEXT:    add.sis hl, de
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    ld e, iyl
-; EZ80-NEXT:    ld d, iyh
+; EZ80-NEXT:    lea de, iy + 0
 ; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
 ; EZ80-NEXT:    call c, _external
@@ -1396,8 +1393,7 @@ define void @icmp.sge.i16(i16, i16) {
 ; EZ80-NEXT:    add.sis iy, de
 ; EZ80-NEXT:    add.sis hl, de
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    ld e, iyl
-; EZ80-NEXT:    ld d, iyh
+; EZ80-NEXT:    lea de, iy + 0
 ; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
 ; EZ80-NEXT:    call nc, _external

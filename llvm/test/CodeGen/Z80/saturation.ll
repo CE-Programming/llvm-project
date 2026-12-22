@@ -2411,8 +2411,7 @@ define i16 @sshl.sat.i16(i16, i16) {
 ; EZ80-NEXT:    sbc.sis hl, de
 ; EZ80-NEXT:    jr nz, BB17_4
 ; EZ80-NEXT:  ; %bb.3:
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    private BB17_4
 ; EZ80-NEXT:  BB17_4:
 ; EZ80-NEXT:    ld l, c
@@ -3329,10 +3328,7 @@ define i16 @ushl.sat.i16(i16, i16) {
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
 ; EZ80-NEXT:    ld iy, (ix + 6)
-; EZ80-NEXT:    ex de, hl
-; EZ80-NEXT:    ld e, iyl
-; EZ80-NEXT:    ld d, iyh
-; EZ80-NEXT:    ex de, hl
+; EZ80-NEXT:    lea hl, iy + 0
 ; EZ80-NEXT:    ld bc, (ix + 9)
 ; EZ80-NEXT:    call __sshl
 ; EZ80-NEXT:    ld e, l
@@ -3341,10 +3337,7 @@ define i16 @ushl.sat.i16(i16, i16) {
 ; EZ80-NEXT:    call __sshru
 ; EZ80-NEXT:    ld c, l
 ; EZ80-NEXT:    ld b, h
-; EZ80-NEXT:    ex de, hl
-; EZ80-NEXT:    ld e, iyl
-; EZ80-NEXT:    ld d, iyh
-; EZ80-NEXT:    ex de, hl
+; EZ80-NEXT:    lea hl, iy + 0
 ; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, bc
 ; EZ80-NEXT:    jr z, BB21_2
@@ -4468,8 +4461,7 @@ define i8 @smul.fix.sat.i8.7(i8, i8) {
 ; EZ80-NEXT:  BB32_2:
 ; EZ80-NEXT:    ld l, e
 ; EZ80-NEXT:    ld h, d
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    add.sis hl, bc
 ; EZ80-NEXT:    ld.sis bc, -32641
 ; EZ80-NEXT:    or a, a
@@ -4728,10 +4720,7 @@ define i16 @smul.fix.sat.i16.7(i16, i16) {
 ; EZ80-NEXT:    ld a, 1
 ; EZ80-NEXT:    private BB33_10
 ; EZ80-NEXT:  BB33_10:
-; EZ80-NEXT:    ex de, hl
-; EZ80-NEXT:    ld e, iyl
-; EZ80-NEXT:    ld d, iyh
-; EZ80-NEXT:    ex de, hl
+; EZ80-NEXT:    lea hl, iy + 0
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   call i16 @llvm.smul.fix.sat.i16(i16 %0, i16 %1, i32 7)
@@ -4980,10 +4969,7 @@ define i16 @smul.fix.sat.i16.15(i16, i16) {
 ; EZ80-NEXT:    ld a, 1
 ; EZ80-NEXT:    private BB34_10
 ; EZ80-NEXT:  BB34_10:
-; EZ80-NEXT:    ex de, hl
-; EZ80-NEXT:    ld e, iyl
-; EZ80-NEXT:    ld d, iyh
-; EZ80-NEXT:    ex de, hl
+; EZ80-NEXT:    lea hl, iy + 0
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   call i16 @llvm.smul.fix.sat.i16(i16 %0, i16 %1, i32 15)
@@ -8206,8 +8192,7 @@ define i64 @smul.fix.sat.i64.31(i64, i64) {
 ; EZ80-NEXT:    add ix, bc
 ; EZ80-NEXT:    ld de, (ix + 0)
 ; EZ80-NEXT:    pop ix
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    call __llmulu
 ; EZ80-NEXT:    ld iy, 9
 ; EZ80-NEXT:    add iy, sp
@@ -9963,8 +9948,7 @@ define i32 @umul.fix.sat.i32.16(i32, i32) {
 ; EZ80-NEXT:    ld hl, (ix + 12)
 ; EZ80-NEXT:    push hl
 ; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    call __llmulu
 ; EZ80-NEXT:    ld iy, 9
 ; EZ80-NEXT:    add iy, sp
@@ -10186,8 +10170,7 @@ define i32 @umul.fix.sat.i32.32(i32, i32) {
 ; EZ80-NEXT:    ld hl, (ix + 12)
 ; EZ80-NEXT:    push hl
 ; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    call __llmulu
 ; EZ80-NEXT:    ld iy, 9
 ; EZ80-NEXT:    add iy, sp
@@ -11999,8 +11982,7 @@ define i64 @umul.fix.sat.i64.32(i64, i64) {
 ; EZ80-NEXT:    add ix, bc
 ; EZ80-NEXT:    ld de, (ix + 0)
 ; EZ80-NEXT:    pop ix
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    call __llmulu
 ; EZ80-NEXT:    ld iy, 9
 ; EZ80-NEXT:    add iy, sp
@@ -12316,8 +12298,7 @@ define i64 @umul.fix.sat.i64.32(i64, i64) {
 ; EZ80-NEXT:    push bc
 ; EZ80-NEXT:    ld bc, (ix + 15)
 ; EZ80-NEXT:    push bc
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    call __llmulu
 ; EZ80-NEXT:    ld iy, 9
 ; EZ80-NEXT:    add iy, sp
@@ -12981,8 +12962,7 @@ define i8 @sdiv.fix.sat.i8.7(i8, i8) {
 ; EZ80-NEXT:  BB44_2:
 ; EZ80-NEXT:    ld l, e
 ; EZ80-NEXT:    ld h, d
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    add.sis hl, bc
 ; EZ80-NEXT:    ld.sis bc, -32641
 ; EZ80-NEXT:    or a, a
@@ -13250,10 +13230,7 @@ define i16 @sdiv.fix.sat.i16.7(i16, i16) {
 ; EZ80-NEXT:    ld a, 1
 ; EZ80-NEXT:    private BB45_10
 ; EZ80-NEXT:  BB45_10:
-; EZ80-NEXT:    ex de, hl
-; EZ80-NEXT:    ld e, iyl
-; EZ80-NEXT:    ld d, iyh
-; EZ80-NEXT:    ex de, hl
+; EZ80-NEXT:    lea hl, iy + 0
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   call i16 @llvm.sdiv.fix.sat.i16(i16 %0, i16 %1, i32 7)
@@ -13511,10 +13488,7 @@ define i16 @sdiv.fix.sat.i16.15(i16, i16) {
 ; EZ80-NEXT:    ld a, 1
 ; EZ80-NEXT:    private BB46_10
 ; EZ80-NEXT:  BB46_10:
-; EZ80-NEXT:    ex de, hl
-; EZ80-NEXT:    ld e, iyl
-; EZ80-NEXT:    ld d, iyh
-; EZ80-NEXT:    ex de, hl
+; EZ80-NEXT:    lea hl, iy + 0
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   call i16 @llvm.sdiv.fix.sat.i16(i16 %0, i16 %1, i32 15)

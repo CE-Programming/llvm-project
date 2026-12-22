@@ -917,6 +917,51 @@ void Z80InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
           *BuildMI(MBB, MI, DL, get(Is24Bit ? Z80::POP24AF : Z80::POP16AF)));
     return;
   }
+  // ADL word copies involving an index register can otherwise require two
+  // prefixed byte moves and two exchanges. Use the full register when the
+  // copy also defines its upper byte, or that byte is dead.
+  if (Subtarget.has24BitEZ80Ops() &&
+      Z80::R16RegClass.contains(DstReg, SrcReg) &&
+      (Z80::I16RegClass.contains(SrcReg) ||
+       (Z80::I16RegClass.contains(DstReg) &&
+        MBB.getParent()->getFunction().hasOptSize())) &&
+      MI != MBB.end() && MI->isCopy() && !MI->isBundled() &&
+      MI->getOperand(0).getReg() == DstReg &&
+      MI->getOperand(1).getReg() == SrcReg &&
+      MBB.getParent()->getRegInfo().tracksLiveness()) {
+    auto Widen = [&](Register Reg) {
+      return RI.getMatchingSuperReg(RI.getSubReg(Reg, Z80::sub_low),
+                                    Z80::sub_low, &Z80::R24RegClass);
+    };
+    MCRegister Dst = Widen(DstReg), Src = Widen(SrcReg);
+    MCRegister Upper = RI.getSubReg(Dst, Z80::sub_upper);
+    auto CanClobberUpper = [&] {
+      if (MI->definesRegister(Dst, nullptr) && !MI->readsRegister(Upper, &RI))
+        return true;
+      LiveRegUnits Live(RI);
+      Live.addLiveOuts(MBB);
+      for (auto I = MBB.end(); I != std::next(MI);)
+        Live.stepBackward(*--I);
+      return Live.available(Upper);
+    };
+    if (CanClobberUpper()) {
+      // Only the low word is required to be defined on entry. Keep that
+      // dependency explicit even when the full register is unavailable.
+      unsigned Flags = RegState::Implicit | getKillRegState(KillSrc);
+      if (Z80::I16RegClass.contains(SrcReg)) {
+        BuildMI(MBB, MI, DL, get(Z80::LEA24ro), Dst)
+            .addReg(Src, RegState::Undef)
+            .addImm(0)
+            .addReg(SrcReg, Flags);
+      } else {
+        applySPAdjust(*BuildMI(MBB, MI, DL, get(Z80::PUSH24r))
+                           .addReg(Src, RegState::Undef)
+                           .addReg(SrcReg, Flags));
+        applySPAdjust(*BuildMI(MBB, MI, DL, get(Z80::POP24r), Dst));
+      }
+      return;
+    }
+  }
   Is24Bit = Z80::R24RegClass.contains(DstReg, SrcReg);
   if (Is24Bit == Subtarget.is24Bit()) {
     // Special case DE/HL = HL/DE<kill> as EX DE,HL.

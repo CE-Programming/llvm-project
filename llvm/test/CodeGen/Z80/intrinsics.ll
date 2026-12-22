@@ -328,8 +328,7 @@ define i16 @smax.i16(i16, i16) {
 ; EZ80-NEXT:    add.sis iy, bc
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
 ; EZ80-NEXT:    add.sis hl, bc
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, bc
 ; EZ80-NEXT:    jr c, BB5_2
@@ -728,8 +727,7 @@ define i64 @smax.i64(i64, i64) {
 ; EZ80-NEXT:    ld hl, (ix - 3)
 ; EZ80-NEXT:    push bc
 ; EZ80-NEXT:    pop de
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    ld sp, ix
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
@@ -874,8 +872,7 @@ define i16 @smin.i16(i16, i16) {
 ; EZ80-NEXT:    ld l, e
 ; EZ80-NEXT:    ld h, d
 ; EZ80-NEXT:    add.sis hl, bc
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, bc
 ; EZ80-NEXT:    jr c, BB9_2
@@ -1653,8 +1650,7 @@ define i64 @umax.i64(i64, i64) {
 ; EZ80-NEXT:    ld hl, (ix - 3)
 ; EZ80-NEXT:    push bc
 ; EZ80-NEXT:    pop de
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    ld sp, ix
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
@@ -5497,10 +5493,7 @@ define i1 @smul.with.overflow.i16(i16, i16) {
 ; EZ80-NEXT:    add.sis hl, hl
 ; EZ80-NEXT:    sbc.sis hl, hl
 ; EZ80-NEXT:    ex.sis de, hl
-; EZ80-NEXT:    ex de, hl
-; EZ80-NEXT:    ld e, iyl
-; EZ80-NEXT:    ld d, iyh
-; EZ80-NEXT:    ex de, hl
+; EZ80-NEXT:    lea hl, iy + 0
 ; EZ80-NEXT:    add.sis hl, hl
 ; EZ80-NEXT:    sbc.sis hl, hl
 ; EZ80-NEXT:    ld a, e
@@ -8559,8 +8552,7 @@ define i64 @smul.fix.i64.31(i64, i64) {
 ; EZ80-NEXT:    add ix, bc
 ; EZ80-NEXT:    ld de, (ix + 0)
 ; EZ80-NEXT:    pop ix
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    call __llmulu
 ; EZ80-NEXT:    ld iy, 9
 ; EZ80-NEXT:    add iy, sp
@@ -10905,8 +10897,7 @@ define i64 @umul.fix.i64.32(i64, i64) {
 ; EZ80-NEXT:    push bc
 ; EZ80-NEXT:    ld hl, (ix + 6)
 ; EZ80-NEXT:    ld de, (ix - 124)
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    call __llmulu
 ; EZ80-NEXT:    ld iy, 9
 ; EZ80-NEXT:    add iy, sp
@@ -11167,8 +11158,7 @@ define i64 @umul.fix.i64.32(i64, i64) {
 ; EZ80-NEXT:    push bc
 ; EZ80-NEXT:    ld bc, (ix + 15)
 ; EZ80-NEXT:    push bc
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    call __llmulu
 ; EZ80-NEXT:    ld iy, 9
 ; EZ80-NEXT:    add iy, sp
