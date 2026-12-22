@@ -96,3 +96,62 @@ define i16 @product_needs_mask(i24 %x, i24 %y) optsize {
   %r = trunc i17 %v to i16
   ret i16 %r
 }
+
+; CHECK-LABEL: _word_square:
+; CHECK: mlt
+define i16 @word_square(i16 %x) optsize {
+  %p = mul nuw i16 %x, %x
+  ret i16 %p
+}
+
+; CHECK-LABEL: _wrapping_square:
+; CHECK: call __smulu
+define i16 @wrapping_square(i16 %x) optsize {
+  %p = mul i16 %x, %x
+  ret i16 %p
+}
+
+; CHECK-LABEL: _neighbors:
+; CHECK: mlt
+; CHECK: srl
+; CHECK: rr
+define i16 @neighbors(i16 %x) optsize {
+  %n = and i16 %x, 255
+  %prev = add i16 %n, -1
+  %a = zext i16 %n to i17
+  %b = zext i16 %prev to i17
+  %p = mul i17 %b, %a
+  %v = lshr i17 %p, 1
+  %r = trunc i17 %v to i16
+  ret i16 %r
+}
+
+; CHECK-LABEL: _offset_neighbors:
+; CHECK: mlt
+; CHECK: srl
+; CHECK: rr
+define i16 @offset_neighbors(i16 %x) optsize {
+  %n = and i16 %x, 255
+  %u = add i16 %n, -1
+  %v = add i16 %n, -2
+  %a = zext nneg i16 %u to i17
+  %b = zext i16 %v to i17
+  %p = mul i17 %a, %b
+  %s = lshr i17 %p, 1
+  %r = trunc i17 %s to i16
+  ret i16 %r
+}
+
+; CHECK-LABEL: _offset_may_underflow:
+; CHECK: call __imulu
+define i16 @offset_may_underflow(i16 %x) optsize {
+  %n = and i16 %x, 255
+  %u = add i16 %n, -1
+  %v = add i16 %n, -2
+  %a = zext i16 %u to i17
+  %b = zext i16 %v to i17
+  %p = mul i17 %a, %b
+  %s = lshr i17 %p, 1
+  %r = trunc i17 %s to i16
+  ret i16 %r
+}

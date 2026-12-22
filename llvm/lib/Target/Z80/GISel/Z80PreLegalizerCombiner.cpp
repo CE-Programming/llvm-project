@@ -129,6 +129,53 @@ static void applyMaskedXorCompare(MachineInstr &MI, MachineIRBuilder &Builder,
   MI.eraseFromParent();
 }
 
+// Consecutive factors appear in closed forms of counting loops. When N is
+// a byte, N * (N - 1) fits in a word. Truncating the second factor is safe
+// even when N is zero, because the product is zero either way.
+static bool
+matchConsecutiveProduct(MachineInstr &MI, MachineRegisterInfo &MRI,
+                        const Z80Subtarget &STI, GISelValueTracking &VT,
+                        std::function<void(MachineIRBuilder &)> &MatchInfo) {
+  Register Dst = MI.getOperand(0).getReg();
+  LLT Ty = MRI.getType(Dst), Word = LLT::scalar(16), Byte = LLT::scalar(8);
+  if (!STI.has24BitEZ80Ops() || !z80UseWideByteMultiply() || !Ty.isScalar() ||
+      Ty.getSizeInBits() <= 16 || Ty.getSizeInBits() > 24)
+    return false;
+
+  Register A = MI.getOperand(1).getReg(), B = MI.getOperand(2).getReg();
+  Register X, Y;
+  if (!mi_match(A, MRI, m_GZExt(m_Reg(X))) || MRI.getType(X) != Word ||
+      !mi_match(B, MRI, m_GZExt(m_Reg(Y))) || MRI.getType(Y) != Word)
+    return false;
+
+  auto Split = [&](Register R) -> std::pair<Register, int64_t> {
+    Register Base;
+    int64_t K;
+    if (mi_match(R, MRI, m_GAdd(m_Reg(Base), m_ICst(K))))
+      return {Base, K};
+    return {R, 0};
+  };
+  auto [BaseX, KX] = Split(X);
+  auto [BaseY, KY] = Split(Y);
+  if (BaseX != BaseY || std::abs(KX - KY) != 1 ||
+      VT.getKnownBits(BaseX).countMaxActiveBits() > 8)
+    return false;
+  // A non-positive offset cannot increase the maximum. If it can cause
+  // underflow, require the larger factor's extension to rule that out.
+  int64_t K = std::max(KX, KY);
+  if (K > 0 ||
+      (K < 0 &&
+       !MRI.getVRegDef(KX > KY ? A : B)->getFlag(MachineInstr::NonNeg)))
+    return false;
+  MatchInfo = [=, &MI](MachineIRBuilder &Builder) {
+    Builder.setInstrAndDebugLoc(MI);
+    auto L = Builder.buildZExt(Word, Builder.buildTrunc(Byte, X));
+    auto R = Builder.buildZExt(Word, Builder.buildTrunc(Byte, Y));
+    Builder.buildZExt(Dst, Builder.buildMul(Word, L, R));
+  };
+  return true;
+}
+
 static bool matchWordShift(MachineInstr &MI, MachineRegisterInfo &MRI,
                            const Z80Subtarget &STI, GISelValueTracking &VT,
                            std::function<void(MachineIRBuilder &)> &MatchInfo) {
