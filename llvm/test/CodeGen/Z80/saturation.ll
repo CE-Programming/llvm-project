@@ -2384,36 +2384,36 @@ define i16 @sshl.sat.i16(i16, i16) {
 ; EZ80-NEXT:    ld h, d
 ; EZ80-NEXT:    ld bc, (ix + 9)
 ; EZ80-NEXT:    call __sshl
+; EZ80-NEXT:    ld (ix - 2), l
+; EZ80-NEXT:    ld (ix - 1), h
+; EZ80-NEXT:    ; kill: def $c killed $c killed $ubc
+; EZ80-NEXT:    call __sshrs
 ; EZ80-NEXT:    ex de, hl
 ; EZ80-NEXT:    ld iyl, e
 ; EZ80-NEXT:    ld iyh, d
 ; EZ80-NEXT:    ex de, hl
-; EZ80-NEXT:    ; kill: def $c killed $c killed $ubc
-; EZ80-NEXT:    call __sshrs
-; EZ80-NEXT:    ld (ix - 2), l
-; EZ80-NEXT:    ld (ix - 1), h
-; EZ80-NEXT:    ld.sis bc, -32768
-; EZ80-NEXT:    ld l, e
-; EZ80-NEXT:    ld h, d
-; EZ80-NEXT:    add.sis hl, bc
-; EZ80-NEXT:    or a, a
-; EZ80-NEXT:    sbc.sis hl, bc
-; EZ80-NEXT:    jr c, BB17_2
+; EZ80-NEXT:    ld a, d
+; EZ80-NEXT:    bit 7, a
+; EZ80-NEXT:    jr nz, BB17_2
 ; EZ80-NEXT:  ; %bb.1:
 ; EZ80-NEXT:    ld.sis bc, 32767
+; EZ80-NEXT:    jr BB17_3
 ; EZ80-NEXT:    private BB17_2
 ; EZ80-NEXT:  BB17_2:
-; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    ld e, (ix - 2)
-; EZ80-NEXT:    ld d, (ix - 1)
+; EZ80-NEXT:    ld.sis bc, -32768
+; EZ80-NEXT:    private BB17_3
+; EZ80-NEXT:  BB17_3:
+; EZ80-NEXT:    ld l, e
+; EZ80-NEXT:    ld h, d
+; EZ80-NEXT:    lea de, iy + 0
 ; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
-; EZ80-NEXT:    jr nz, BB17_4
-; EZ80-NEXT:  ; %bb.3:
-; EZ80-NEXT:    lea bc, iy + 0
-; EZ80-NEXT:    private BB17_4
-; EZ80-NEXT:  BB17_4:
+; EZ80-NEXT:    jr nz, BB17_5
+; EZ80-NEXT:  ; %bb.4:
+; EZ80-NEXT:    ld c, (ix - 2)
+; EZ80-NEXT:    ld b, (ix - 1)
+; EZ80-NEXT:    private BB17_5
+; EZ80-NEXT:  BB17_5:
 ; EZ80-NEXT:    ld l, c
 ; EZ80-NEXT:    ld h, b
 ; EZ80-NEXT:    ld sp, ix
@@ -4447,26 +4447,22 @@ define i8 @smul.fix.sat.i8.7(i8, i8) {
 ; EZ80-NEXT:    call __sshrs
 ; EZ80-NEXT:    ld e, l
 ; EZ80-NEXT:    ld d, h
-; EZ80-NEXT:    ld.sis bc, -32768
-; EZ80-NEXT:    ld iyl, c
-; EZ80-NEXT:    ld iyh, b
-; EZ80-NEXT:    add.sis hl, bc
-; EZ80-NEXT:    ld.sis bc, 32641
+; EZ80-NEXT:    ld.sis bc, -127
 ; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, bc
-; EZ80-NEXT:    jr nc, BB32_2
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    jp p, BB32_2
 ; EZ80-NEXT:  ; %bb.1:
 ; EZ80-NEXT:    ld.sis de, -128
 ; EZ80-NEXT:    private BB32_2
 ; EZ80-NEXT:  BB32_2:
+; EZ80-NEXT:    ld.sis bc, 127
 ; EZ80-NEXT:    ld l, e
 ; EZ80-NEXT:    ld h, d
-; EZ80-NEXT:    lea bc, iy + 0
-; EZ80-NEXT:    add.sis hl, bc
-; EZ80-NEXT:    ld.sis bc, -32641
 ; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, bc
-; EZ80-NEXT:    jr c, BB32_4
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    jp m, BB32_4
 ; EZ80-NEXT:  ; %bb.3:
 ; EZ80-NEXT:    ld.sis de, 127
 ; EZ80-NEXT:    private BB32_4
@@ -12948,26 +12944,22 @@ define i8 @sdiv.fix.sat.i8.7(i8, i8) {
 ; EZ80-NEXT:    call __sdivs
 ; EZ80-NEXT:    ld e, l
 ; EZ80-NEXT:    ld d, h
-; EZ80-NEXT:    ld.sis bc, -32768
-; EZ80-NEXT:    ld iyl, c
-; EZ80-NEXT:    ld iyh, b
-; EZ80-NEXT:    add.sis hl, bc
-; EZ80-NEXT:    ld.sis bc, 32641
+; EZ80-NEXT:    ld.sis bc, -127
 ; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, bc
-; EZ80-NEXT:    jr nc, BB44_2
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    jp p, BB44_2
 ; EZ80-NEXT:  ; %bb.1:
 ; EZ80-NEXT:    ld.sis de, -128
 ; EZ80-NEXT:    private BB44_2
 ; EZ80-NEXT:  BB44_2:
+; EZ80-NEXT:    ld.sis bc, 127
 ; EZ80-NEXT:    ld l, e
 ; EZ80-NEXT:    ld h, d
-; EZ80-NEXT:    lea bc, iy + 0
-; EZ80-NEXT:    add.sis hl, bc
-; EZ80-NEXT:    ld.sis bc, -32641
 ; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, bc
-; EZ80-NEXT:    jr c, BB44_4
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    jp m, BB44_4
 ; EZ80-NEXT:  ; %bb.3:
 ; EZ80-NEXT:    ld.sis de, 127
 ; EZ80-NEXT:    private BB44_4

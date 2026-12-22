@@ -2626,15 +2626,38 @@ Z80InstructionSelector::foldCompare(MachineInstr &I, MachineIRBuilder &MIB,
     }
   }
 
-  if (OpSize == 8 && IsSigned && ConstRHS && !ConstRHS->Value &&
+  // Test the sign directly and branch on Z, which also permits a short JR.
+  if ((OpSize == 8 || (OpSize == 16 && STI.has24BitEZ80Ops())) && IsSigned &&
+      ConstRHS && !ConstRHS->Value &&
       (CC == Z80::COND_P || CC == Z80::COND_M)) {
+    if (OpSize == 16) {
+      auto High = MIB.buildCopy(LLT::scalar(8), LHSReg);
+      High->getOperand(1).setSubReg(Z80::sub_high);
+      LHSReg = High.getReg(0);
+    }
     auto Bit = MIB.buildInstr(Z80::BIT8gb, {}, {LHSReg, uint64_t(7)});
     if (!constrainSelectedInstRegOperands(*Bit, TII, TRI, RBI))
       return Z80::COND_INVALID;
     return CC == Z80::COND_M ? Z80::COND_NZ : Z80::COND_Z;
   }
 
-  bool NeedSignedOverflowFix = IsSigned && OptSize;
+  if (OpSize == 16 && STI.has24BitEZ80Ops() && ConstRHS && !ConstRHS->Value &&
+      (CC == Z80::COND_Z || CC == Z80::COND_NZ)) {
+    auto Low = MIB.buildCopy(LLT::scalar(8), LHSReg);
+    Low->getOperand(1).setSubReg(Z80::sub_low);
+    MIB.buildCopy(Register(Z80::A), LHSReg)
+        ->getOperand(1)
+        .setSubReg(Z80::sub_high);
+    auto Test = MIB.buildInstr(Z80::OR8ar, {}, {Low});
+    if (!constrainSelectedInstRegOperands(*Test, TII, TRI, RBI))
+      return Z80::COND_INVALID;
+    return CC;
+  }
+
+  // Biasing both 16-bit operands in ADL ties up a register pair for
+  // 0x8000 and needs two prefixed adds. Only fix up actual overflow.
+  bool UseSCMP = OptSize || (OpSize == 16 && STI.has24BitEZ80Ops());
+  bool NeedSignedOverflowFix = IsSigned && UseSCMP;
   if (NeedSignedOverflowFix) {
     int64_t SignedMin = minIntN(OpSize);
     int64_t SignedMax = maxIntN(OpSize);
@@ -2657,7 +2680,7 @@ Z80InstructionSelector::foldCompare(MachineInstr &I, MachineIRBuilder &MIB,
         LHSMin - RHSMax < SignedMin || LHSMax - RHSMin > SignedMax;
   }
 
-  if (IsSigned && !OptSize) {
+  if (IsSigned && !UseSCMP) {
     int64_t Sign = minIntN(OpSize);
     if (OpSize == 8) {
       if (ConstRHS)

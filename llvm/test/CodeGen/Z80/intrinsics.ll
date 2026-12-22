@@ -317,29 +317,22 @@ define i16 @smax.i16(i16, i16) {
 ;
 ; EZ80-LABEL: smax.i16:
 ; EZ80:       ; %bb.0:
-; EZ80-NEXT:    push ix
-; EZ80-NEXT:    ld ix, 0
-; EZ80-NEXT:    add ix, sp
-; EZ80-NEXT:    ld de, (ix + 6)
-; EZ80-NEXT:    ld hl, (ix + 9)
-; EZ80-NEXT:    ld.sis bc, -32768
-; EZ80-NEXT:    ld iyl, e
-; EZ80-NEXT:    ld iyh, d
-; EZ80-NEXT:    add.sis iy, bc
-; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    add.sis hl, bc
-; EZ80-NEXT:    lea bc, iy + 0
-; EZ80-NEXT:    or a, a
-; EZ80-NEXT:    sbc.sis hl, bc
-; EZ80-NEXT:    jr c, BB5_2
-; EZ80-NEXT:  ; %bb.1:
-; EZ80-NEXT:    ld de, (ix + 9)
-; EZ80-NEXT:    ; kill: def $de killed $de killed $ude def $ude
-; EZ80-NEXT:    private BB5_2
-; EZ80-NEXT:  BB5_2:
+; EZ80-NEXT:    ld iy, 0
+; EZ80-NEXT:    add iy, sp
+; EZ80-NEXT:    ld bc, (iy + 3)
+; EZ80-NEXT:    ld de, (iy + 6)
 ; EZ80-NEXT:    ld l, e
 ; EZ80-NEXT:    ld h, d
-; EZ80-NEXT:    pop ix
+; EZ80-NEXT:    sbc.sis hl, bc
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    jp m, BB5_2
+; EZ80-NEXT:  ; %bb.1:
+; EZ80-NEXT:    ld c, e
+; EZ80-NEXT:    ld b, d
+; EZ80-NEXT:    private BB5_2
+; EZ80-NEXT:  BB5_2:
+; EZ80-NEXT:    ld l, c
+; EZ80-NEXT:    ld h, b
 ; EZ80-NEXT:    ret
   call i16 @llvm.smax.i16(i16 %0, i16 %1)
   ret i16 %3
@@ -858,32 +851,22 @@ define i16 @smin.i16(i16, i16) {
 ;
 ; EZ80-LABEL: smin.i16:
 ; EZ80:       ; %bb.0:
-; EZ80-NEXT:    push ix
-; EZ80-NEXT:    ld ix, 0
-; EZ80-NEXT:    add ix, sp
-; EZ80-NEXT:    ld de, (ix + 6)
-; EZ80-NEXT:    ld hl, (ix + 9)
-; EZ80-NEXT:    ld.sis bc, -32768
-; EZ80-NEXT:    ex de, hl
-; EZ80-NEXT:    ld iyl, e
-; EZ80-NEXT:    ld iyh, d
-; EZ80-NEXT:    ex de, hl
-; EZ80-NEXT:    add.sis iy, bc
+; EZ80-NEXT:    ld iy, 0
+; EZ80-NEXT:    add iy, sp
+; EZ80-NEXT:    ld de, (iy + 3)
+; EZ80-NEXT:    ld bc, (iy + 6)
 ; EZ80-NEXT:    ld l, e
 ; EZ80-NEXT:    ld h, d
-; EZ80-NEXT:    add.sis hl, bc
-; EZ80-NEXT:    lea bc, iy + 0
-; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, bc
-; EZ80-NEXT:    jr c, BB9_2
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    jp m, BB9_2
 ; EZ80-NEXT:  ; %bb.1:
-; EZ80-NEXT:    ld de, (ix + 9)
-; EZ80-NEXT:    ; kill: def $de killed $de killed $ude def $ude
+; EZ80-NEXT:    ld e, c
+; EZ80-NEXT:    ld d, b
 ; EZ80-NEXT:    private BB9_2
 ; EZ80-NEXT:  BB9_2:
 ; EZ80-NEXT:    ld l, e
 ; EZ80-NEXT:    ld h, d
-; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   call i16 @llvm.smin.i16(i16 %0, i16 %1)
   ret i16 %3
