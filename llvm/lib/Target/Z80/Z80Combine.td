@@ -18,6 +18,13 @@ def masked_xor_compare : GICombineRule<
          [{ return matchMaskedXorCompare(*${mi}, MRI, STI, ${matchinfo}); }]),
   (apply [{ applyMaskedXorCompare(*${mi}, B, Observer, ${matchinfo}); }])>;
 
+def byte_shift_matchdata : GIDefMatchData<"ByteShiftInfo">;
+def narrow_byte_shift : GICombineRule<
+  (defs root:$mi, byte_shift_matchdata:$matchinfo),
+  (match (wip_match_opcode G_LSHR, G_TRUNC):$mi,
+         [{ return matchByteShift(*${mi}, MRI, STI, ${matchinfo}); }]),
+  (apply [{ applyByteShift(*${mi}, B, Observer, ${matchinfo}); }])>;
+
 def combine_trunc_shift_matchdata : GIDefMatchData<"Register">;
 def combine_trunc_shift : GICombineRule<
   (defs root:$mi, combine_trunc_shift_matchdata:$matchinfo),
@@ -117,7 +124,7 @@ def Z80PreLegalizerCombiner
     : GICombiner<"Z80PreLegalizerCombinerImpl", [
         and_ext, and_or_disjoint_mask, cast_combines, combine_ext_or_trunc,
         combine_identity, masked_xor_compare,
-        combine_trunc_shift, constant_fold, z80_const_combines,
+        narrow_byte_shift, combine_trunc_shift, constant_fold, z80_const_combines,
         z80_div_rem_to_divrem,
         flip_cmp_cond,
         flip_setcc_cond, form_bitfield_extract, funnel_shift,

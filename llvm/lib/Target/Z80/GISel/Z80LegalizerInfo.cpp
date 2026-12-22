@@ -42,12 +42,16 @@ static cl::opt<bool> EnableConstantMultiply("z80-constant-mul", cl::Hidden,
 static cl::opt<bool> EnableByteConstantDivide("z80-byte-constant-div",
                                               cl::Hidden, cl::init(true));
 
+static cl::opt<bool> EnableByteShifts("z80-byte-shifts", cl::Hidden,
+                                      cl::init(true));
+
 static cl::opt<bool> EnableWideByteMultiply("z80-wide-byte-mul", cl::Hidden,
                                         cl::init(true));
 
 bool llvm::z80UseConstantBitwise() { return EnableConstantBitwise; }
 bool llvm::z80UseConstantMultiply() { return EnableConstantMultiply; }
 bool llvm::z80UseWideByteMultiply() { return EnableWideByteMultiply; }
+bool llvm::z80UseByteShifts() { return EnableByteShifts; }
 
 Z80LegalizerInfo::Z80LegalizerInfo(const Z80Subtarget &STI,
                                    const Z80TargetMachine &TM)
@@ -1176,6 +1180,9 @@ Z80LegalizerInfo::legalizeShift(LegalizerHelper &Helper, MachineInstr &MI,
   if (auto Amt =
           getIConstantVRegValWithLookThrough(MI.getOperand(2).getReg(), MRI)) {
     if (Ty == LLT::scalar(8) && Amt->Value.uge(1) && Amt->Value.ule(2))
+      return LegalizerHelper::AlreadyLegal;
+    if (EnableByteShifts && Subtarget.has24BitEZ80Ops() && Opc == G_LSHR &&
+        Ty == LLT::scalar(8) && Amt->Value.uge(3) && Amt->Value.ule(7))
       return LegalizerHelper::AlreadyLegal;
     if ((Opc == G_ASHR || Opc == G_LSHR) && Ty == LLT::scalar(16) &&
         Amt->Value == 1)

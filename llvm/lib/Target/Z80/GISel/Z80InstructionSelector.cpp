@@ -3103,6 +3103,23 @@ bool Z80InstructionSelector::selectShift(MachineInstr &I,
   unsigned TySize = Ty.getSizeInBits();
   MachineIRBuilder MIB(I);
 
+  // Rotate by the shorter distance and clear the wrapped bits. Even a
+  // nibble shift fits in the six bytes needed to load B and call __bshru.
+  if (Opc == TargetOpcode::G_LSHR && TySize == 8 && Amt->Value.uge(3) &&
+      Amt->Value.ule(7)) {
+    if (!RBI.constrainGenericRegister(SrcReg, Z80::R8RegClass, MRI) ||
+        !RBI.constrainGenericRegister(DstReg, Z80::R8RegClass, MRI))
+      return false;
+    unsigned Shift = Amt->Value.getZExtValue();
+    MIB.buildCopy(Register(Z80::A), SrcReg);
+    for (unsigned N = std::min(Shift, 8 - Shift); N; --N)
+      MIB.buildInstr(Shift <= 4 ? Z80::RRCA : Z80::RLCA);
+    MIB.buildInstr(Z80::AND8ai).addImm(255 >> Shift);
+    MIB.buildCopy(DstReg, Register(Z80::A));
+    I.eraseFromParent();
+    return true;
+  }
+
   // handle s16 right shift by 1
   // sequence:
   //   hi' = srl/sra hi

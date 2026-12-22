@@ -17,6 +17,7 @@ bool z80UseByteImmediates();
 bool z80UseConstantBitwise();
 bool z80UseConstantMultiply();
 bool z80UseWideByteMultiply();
+bool z80UseByteShifts();
 
 } // namespace llvm
 

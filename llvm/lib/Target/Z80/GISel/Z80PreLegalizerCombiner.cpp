@@ -13,6 +13,7 @@
 
 #include "MCTargetDesc/Z80MCTargetDesc.h"
 #include "Z80.h"
+#include "Z80CodeGenOptions.h"
 #include "Z80InstrInfo.h"
 #include "Z80LegalizerInfo.h"
 #include "Z80Subtarget.h"
@@ -38,6 +39,11 @@ static cl::opt<bool> EnableMaskedEquality("z80-masked-equality", cl::Hidden,
 
 struct MaskedXorCompareInfo {
   Register LHS, RHS;
+};
+
+struct ByteShiftInfo {
+  Register Src;
+  int64_t Shift;
 };
 
 #define GET_GICOMBINER_DEPS
@@ -119,6 +125,51 @@ static void applyMaskedXorCompare(MachineInstr &MI, MachineIRBuilder &Builder,
   auto Zero = Builder.buildConstant(LLT::scalar(24), 0);
   Builder.buildICmp(CmpInst::Predicate(MI.getOperand(1).getPredicate()),
                     MI.getOperand(0), Doubled, Zero);
+  Observer.erasingInstr(MI);
+  MI.eraseFromParent();
+}
+
+static bool matchByteShift(MachineInstr &MI, MachineRegisterInfo &MRI,
+                           const Z80Subtarget &STI, ByteShiftInfo &Info) {
+  if (!STI.has24BitEZ80Ops() || !z80UseByteShifts())
+    return false;
+  Register Dst = MI.getOperand(0).getReg();
+  if (MI.getOpcode() == TargetOpcode::G_LSHR) {
+    // CodeGenPrepare can promote a byte shift used as an address offset.
+    return MRI.getType(Dst) == LLT::scalar(24) &&
+           mi_match(Dst, MRI, m_GLShr(m_GZExt(m_Reg(Info.Src)),
+                                     m_ICst(Info.Shift))) &&
+           MRI.getType(Info.Src) == LLT::scalar(8) && Info.Shift > 0 &&
+           Info.Shift < 8;
+  }
+
+  // trunc (X ^ ((X >> K) & (255 >> K))) needs only the low byte of X.
+  // Share one truncation so narrow_op can also shrink the producer of X.
+  if (MRI.getType(Dst) != LLT::scalar(8) ||
+      MRI.getType(MI.getOperand(1).getReg()) != LLT::scalar(24))
+    return false;
+  int64_t Mask;
+  auto Shift = m_GLShr(m_DeferredReg(Info.Src), m_ICst(Info.Shift));
+  auto Masked = m_GAnd(m_OneNonDBGUse(Shift), m_ICst(Mask));
+  auto Xor = m_GXor(m_Reg(Info.Src), m_OneNonDBGUse(Masked));
+  return mi_match(Dst, MRI, m_GTrunc(m_OneNonDBGUse(Xor))) &&
+         Info.Shift > 0 && Info.Shift < 8 && Mask == (255 >> Info.Shift);
+}
+
+static void applyByteShift(MachineInstr &MI, MachineIRBuilder &Builder,
+                           GISelChangeObserver &Observer,
+                           const ByteShiftInfo &Info) {
+  Builder.setInstrAndDebugLoc(MI);
+  LLT Byte = LLT::scalar(8);
+  Register Src = Info.Src;
+  if (MI.getOpcode() == TargetOpcode::G_TRUNC)
+    Src = Builder.buildTrunc(Byte, Src).getReg(0);
+  auto Amt = Builder.buildConstant(Byte, Info.Shift);
+  auto Shifted = Builder.buildLShr(Byte, Src, Amt);
+  if (MI.getOpcode() == TargetOpcode::G_TRUNC)
+    Builder.buildXor(MI.getOperand(0), Shifted, Src);
+  else
+    Builder.buildZExt(MI.getOperand(0), Shifted);
   Observer.erasingInstr(MI);
   MI.eraseFromParent();
 }
