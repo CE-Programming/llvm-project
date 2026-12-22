@@ -140,8 +140,10 @@ define i8 @other_address_space(ptr addrspace(1) %p) {
 
 define void @word_ops(i16 %x) {
 ; ADL-LABEL: function 'word_ops'
+; ADL: costs of RThru:15 CodeSize:10 Lat:15 SizeLat:15 for: %mul = mul i16
 ; ADL: costs of 7 for: %signed = ashr i16
 ; ADL: costs of 9 for: %top = lshr i16
+  %mul = mul i16 %x, 31
   %signed = ashr i16 %x, 8
   %top = lshr i16 %x, 13
   ret void

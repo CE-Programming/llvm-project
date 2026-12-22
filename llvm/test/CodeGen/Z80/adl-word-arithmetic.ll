@@ -25,6 +25,15 @@ define i16 @set_if(i16 %base, i16 %x) optsize {
   ret i16 %r
 }
 
+; CHECK-LABEL: _mul31:
+; CHECK-COUNT-5: add hl, hl
+; CHECK: sbc hl,
+; CHECK: ret
+define i16 @mul31(i16 %x) {
+  %r = mul i16 %x, 31
+  ret i16 %r
+}
+
 ; CHECK-LABEL: _high_signed:
 ; CHECK-NOT: call __sshrs
 ; CHECK: sbc.sis hl, hl

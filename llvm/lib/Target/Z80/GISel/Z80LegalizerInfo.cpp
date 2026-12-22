@@ -2271,6 +2271,19 @@ Z80LegalizerInfo::legalizeMultiply(LegalizerHelper &Helper, MachineInstr &MI,
       bool OptSize = MF.getFunction().hasOptSize() ||
                      MF.getTarget().getOptLevel() == CodeGenOptLevel::None;
       unsigned Budget = OptSize ? CallBytes : 2 * CallBytes;
+      // For 2^k - 1 a shift and subtraction need only one saved copy.
+      // In ADL the low 16 bits are independent of the upper input byte.
+      // Limit this to inline shifts that beat the size of the Horner form.
+      if (Subtarget.has24BitEZ80Ops() && Ty == LLT::scalar(16) && C.isMask() &&
+          Doubles >= 3 && Doubles < 6 && !OptSize) {
+        LLT WideTy = LLT::scalar(24);
+        auto X = Builder.buildAnyExt(WideTy, Src);
+        auto Amt = Builder.buildConstant(LLT::scalar(8), Doubles + 1);
+        auto Shift = Builder.buildShl(WideTy, X, Amt);
+        Builder.buildTrunc(Dst, Builder.buildSub(WideTy, Shift, X));
+        MI.eraseFromParent();
+        return LegalizerHelper::Legalized;
+      }
       if (EstimatedBytes <= Budget) {
         Register Result = Src;
         if (C.isZero())

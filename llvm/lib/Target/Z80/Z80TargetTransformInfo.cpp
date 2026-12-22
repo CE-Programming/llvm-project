@@ -142,6 +142,12 @@ InstructionCost Z80TTIImpl::getArithmeticInstrCost(
         return cost(V.isZero() ? 1 + Bits / 8 : 0,
                     V.isZero() ? 1 + Bits / 8 : 0, Kind);
       unsigned Doubles = V.getActiveBits() - 1;
+      if (ST->has24BitEZ80Ops() && Bits == 16 && V.isMask() &&
+          Doubles >= 3 && Doubles < 6 && !F.hasOptSize()) {
+        // Save the multiplicand with PUSH/POP, double k times, then OR/SBC.
+        unsigned K = Doubles + 1;
+        return cost(2 + K + 3, 7 + K + 3, Kind);
+      }
       unsigned Adds = V.popcount() - 1;
       unsigned Bytes = (Doubles + Adds) * (1 + Prefix) + (Adds ? 2 : 0);
       unsigned CallBytes = ST->is24Bit() ? 8 : 6;
