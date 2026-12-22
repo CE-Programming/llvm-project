@@ -1,6 +1,30 @@
 ; NOTE: Do not autogenerate
 ; RUN: llc -mtriple=ez80 -O2 -verify-machineinstrs < %s | FileCheck %s
 
+; CHECK-LABEL: _inc_if:
+; CHECK: jr nc,
+; CHECK: inc.sis
+; CHECK: ret
+define i16 @inc_if(i16 %base, i16 %x, i16 %y) optsize {
+  %c = icmp ult i16 %x, %y
+  %b = zext i1 %c to i16
+  %r = add i16 %base, %b
+  ret i16 %r
+}
+
+; CHECK-LABEL: _set_if:
+; CHECK: bit 7,
+; CHECK: jr z,
+; CHECK: set 1, h
+; CHECK: ret
+define i16 @set_if(i16 %base, i16 %x) optsize {
+  %c = icmp slt i16 %x, 0
+  %b = zext i1 %c to i16
+  %v = shl i16 %b, 9
+  %r = or i16 %base, %v
+  ret i16 %r
+}
+
 ; CHECK-LABEL: _high_signed:
 ; CHECK-NOT: call __sshrs
 ; CHECK: sbc.sis hl, hl

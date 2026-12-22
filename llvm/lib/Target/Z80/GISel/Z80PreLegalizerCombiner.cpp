@@ -176,6 +176,59 @@ static bool matchWordShift(MachineInstr &MI, MachineRegisterInfo &MRI,
   return true;
 }
 
+// Keep disjoint single-bit ORs available for SET instead of adding a
+// constant held in another register pair.
+static bool preferBitSet(MachineInstr &MI, MachineRegisterInfo &MRI,
+                         const Z80Subtarget &STI) {
+  if (!STI.has24BitEZ80Ops() || !z80UseConstantBitwise() ||
+      MRI.getType(MI.getOperand(0).getReg()) != LLT::scalar(16))
+    return false;
+  for (unsigned Idx : {1, 2})
+    if (auto K = getIConstantVRegVal(MI.getOperand(Idx).getReg(), MRI))
+      return K->isPowerOf2();
+  return false;
+}
+
+// Select between the original word and a single INC or SET. Materializing
+// a boolean as a word and then shifting it can otherwise require two calls.
+static bool
+matchConditionalWordOp(MachineInstr &MI, MachineRegisterInfo &MRI,
+                       const Z80Subtarget &STI,
+                       std::function<void(MachineIRBuilder &)> &MatchInfo) {
+  Register Dst = MI.getOperand(0).getReg();
+  LLT Ty = MRI.getType(Dst);
+  if (!STI.has24BitEZ80Ops() || Ty != LLT::scalar(16))
+    return false;
+
+  unsigned Opc = MI.getOpcode();
+  Register Base, Cond;
+  int64_t Bit = 0;
+  auto Bool = m_OneNonDBGUse(m_GZExt(m_Reg(Cond)));
+  if (Opc == TargetOpcode::G_ADD) {
+    if (!z80UseNativeWordArithmetic() ||
+        !mi_match(Dst, MRI, m_GAdd(m_Reg(Base), Bool)))
+      return false;
+  } else {
+    auto Shift = m_OneNonDBGUse(m_GShl(Bool, m_ICst(Bit)));
+    if (!z80UseConstantBitwise() ||
+        !mi_match(Dst, MRI, m_GOr(m_Reg(Base), Shift)) || Bit < 1 || Bit >= 16)
+      return false;
+  }
+  // A constant base folds the update into another constant. In particular,
+  // select C, K+1, K becomes K + zext C again in the generic combiner.
+  if (MRI.getType(Cond) != LLT::scalar(1) ||
+      getIConstantVRegValWithLookThrough(Base, MRI))
+    return false;
+
+  MatchInfo = [=, &MI](MachineIRBuilder &B) {
+    B.setInstrAndDebugLoc(MI);
+    auto Mask = B.buildConstant(Ty, 1 << Bit);
+    auto Updated = B.buildInstr(Opc, {Ty}, {Base, Mask});
+    B.buildSelect(Dst, Cond, Updated, Base);
+  };
+  return true;
+}
+
 static bool matchByteShift(MachineInstr &MI, MachineRegisterInfo &MRI,
                            const Z80Subtarget &STI, ByteShiftInfo &Info) {
   if (!STI.has24BitEZ80Ops() || !z80UseByteShifts())
