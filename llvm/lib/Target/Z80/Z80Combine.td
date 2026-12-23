@@ -18,6 +18,18 @@ def masked_xor_compare : GICombineRule<
          [{ return matchMaskedXorCompare(*${mi}, MRI, STI, ${matchinfo}); }]),
   (apply [{ applyMaskedXorCompare(*${mi}, B, Observer, ${matchinfo}); }])>;
 
+def z80_narrow_zext_lshr : GICombineRule<
+  (defs root:$root, build_fn_matchinfo:$matchinfo),
+  (match (wip_match_opcode G_LSHR):$root,
+         [{ return matchNarrowZExtLShr(*${root}, MRI, STI, ${matchinfo}); }]),
+  (apply [{ Helper.applyBuildFn(*${root}, ${matchinfo}); }])>;
+
+def z80_narrow_masked_rshr : GICombineRule<
+  (defs root:$root, build_fn_matchinfo:$matchinfo),
+  (match (wip_match_opcode G_AND):$root,
+         [{ return matchNarrowMaskedRShr(*${root}, MRI, STI, ${matchinfo}); }]),
+  (apply [{ Helper.applyBuildFn(*${root}, ${matchinfo}); }])>;
+
 def combine_trunc_shift_matchdata : GIDefMatchData<"Register">;
 def combine_trunc_shift : GICombineRule<
   (defs root:$mi, combine_trunc_shift_matchdata:$matchinfo),
@@ -117,7 +129,8 @@ def Z80PreLegalizerCombiner
     : GICombiner<"Z80PreLegalizerCombinerImpl", [
         and_ext, and_or_disjoint_mask, cast_combines, combine_ext_or_trunc,
         combine_identity, masked_xor_compare,
-        combine_trunc_shift, constant_fold, z80_const_combines,
+        z80_narrow_zext_lshr, z80_narrow_masked_rshr, combine_trunc_shift,
+        constant_fold, z80_const_combines,
         z80_div_rem_to_divrem,
         flip_cmp_cond,
         flip_setcc_cond, form_bitfield_extract, funnel_shift,

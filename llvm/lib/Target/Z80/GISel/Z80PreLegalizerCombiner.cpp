@@ -16,6 +16,7 @@
 #include "Z80InstrInfo.h"
 #include "Z80LegalizerInfo.h"
 #include "Z80Subtarget.h"
+#include "llvm/CodeGen/GlobalISel/CSEInfo.h"
 #include "llvm/CodeGen/GlobalISel/Combiner.h"
 #include "llvm/CodeGen/GlobalISel/CombinerHelper.h"
 #include "llvm/CodeGen/GlobalISel/CombinerInfo.h"
@@ -123,6 +124,77 @@ static void applyMaskedXorCompare(MachineInstr &MI, MachineIRBuilder &Builder,
   MI.eraseFromParent();
 }
 
+static bool isInlineByteLShr(int64_t Shift, const Z80Subtarget &STI) {
+  return Shift > 0 && Shift < 8 && (Shift <= 2 || STI.has24BitEZ80Ops());
+}
+
+// lshr (zext i8 X), K -> zext (lshr i8 X, K)
+static bool matchNarrowZExtLShr(MachineInstr &MI, MachineRegisterInfo &MRI, const Z80Subtarget &STI,
+                                std::function<void(MachineIRBuilder &)> &MatchInfo) {
+  Register Dst = MI.getOperand(0).getReg();
+  LLT DstTy = MRI.getType(Dst);
+  LLT Byte = LLT::scalar(8);
+  if (!DstTy.isScalar() || DstTy.getSizeInBits() <= 8)
+    return false;
+
+  Register Src;
+  int64_t Shift;
+  if (!mi_match(Dst, MRI, m_GLShr(m_GZExt(m_Reg(Src)), m_ICst(Shift))))
+    return false;
+  if (MRI.getType(Src) != Byte || !isInlineByteLShr(Shift, STI))
+    return false;
+
+  MatchInfo = [=, &MI](MachineIRBuilder &B) {
+    B.setInstrAndDebugLoc(MI);
+    auto Amt = B.buildConstant(Byte, Shift);
+    B.buildZExt(Dst, B.buildLShr(Byte, Src, Amt));
+  };
+  return true;
+}
+
+// narrow masked right shifts whose bits come solely from the low byte of X:
+//   (X >> K) & M        -> zext ((trunc X >> K) & M)
+//   trunc(X >> K) & M   -> (trunc X >> K) & M
+static bool matchNarrowMaskedRShr(MachineInstr &MI, MachineRegisterInfo &MRI, const Z80Subtarget &STI,
+                                  std::function<void(MachineIRBuilder &)> &MatchInfo) {
+  Register Dst = MI.getOperand(0).getReg();
+  LLT DstTy = MRI.getType(Dst);
+  LLT Byte = LLT::scalar(8);
+  if (!DstTy.isScalar() || DstTy.getSizeInBits() < 8)
+    return false;
+
+  Register LHS;
+  int64_t Mask;
+  if (!mi_match(Dst, MRI, m_GAnd(m_Reg(LHS), m_ICst(Mask))) || Mask <= 0)
+    return false;
+
+  Register ShiftReg = LHS;
+  if (DstTy == Byte && !mi_match(LHS, MRI, m_OneNonDBGUse(m_GTrunc(m_Reg(ShiftReg)))))
+    return false;
+
+  Register Src;
+  int64_t Shift;
+  auto RShr = m_any_of(m_GLShr(m_Reg(Src), m_ICst(Shift)), m_GAShr(m_Reg(Src), m_ICst(Shift)));
+  if (!mi_match(ShiftReg, MRI, m_OneNonDBGUse(RShr)))
+    return false;
+  if (!isInlineByteLShr(Shift, STI) || Mask > (0xFF >> Shift))
+    return false;
+
+  MatchInfo = [=, &MI](MachineIRBuilder &B) {
+    B.setInstrAndDebugLoc(MI);
+
+    auto Res = B.buildLShr(Byte, B.buildTrunc(Byte, Src), B.buildConstant(Byte, Shift));
+    if (Mask != (0xFF >> Shift))
+      Res = B.buildAnd(Byte, Res, B.buildConstant(Byte, Mask));
+
+    if (DstTy == Byte)
+      B.buildCopy(Dst, Res);
+    else
+      B.buildZExt(Dst, Res);
+  };
+  return true;
+}
+
 static bool matchCombineTruncShift(MachineInstr &MI, MachineRegisterInfo &MRI,
                                    Register &SrcReg) {
   Register DstReg = MI.getOperand(0).getReg();
@@ -221,6 +293,8 @@ void Z80PreLegalizerCombiner::getAnalysisUsage(AnalysisUsage &AU) const {
     AU.addRequired<MachineDominatorTreeWrapperPass>();
     AU.addPreserved<MachineDominatorTreeWrapperPass>();
   }
+  AU.addRequired<GISelCSEAnalysisWrapperPass>();
+  AU.addPreserved<GISelCSEAnalysisWrapperPass>();
   MachineFunctionPass::getAnalysisUsage(AU);
 }
 
@@ -245,14 +319,16 @@ bool Z80PreLegalizerCombiner::runOnMachineFunction(MachineFunction &MF) {
       !skipFunction(F);
   GISelValueTracking *VT =
       &getAnalysis<GISelValueTrackingAnalysisLegacy>().get(MF);
+  GISelCSEAnalysisWrapper &Wrapper = getAnalysis<GISelCSEAnalysisWrapperPass>().getCSEWrapper();
+  auto *CSEInfo = &Wrapper.get(TPC.getCSEConfig());
   MachineDominatorTree *MDT =
       IsOptNone ? nullptr
                 : &getAnalysis<MachineDominatorTreeWrapperPass>().getDomTree();
   CombinerInfo CInfo(/*AllowIllegalOps*/ true, /*ShouldLegalizeIllegal*/ false,
                      /*LegalizerInfo*/ nullptr, EnableOpt, F.hasOptSize(),
                      F.hasMinSize());
-  Z80PreLegalizerCombinerImpl Impl(MF, CInfo, &TPC, *VT, /*CSEInfo*/ nullptr,
-                                   RuleConfig, ST, MDT, LI);
+  Z80PreLegalizerCombinerImpl Impl(MF, CInfo, &TPC, *VT, CSEInfo, RuleConfig,
+                                   ST, MDT, LI);
   return Impl.combineMachineInstrs();
 }
 
@@ -262,6 +338,7 @@ INITIALIZE_PASS_BEGIN(Z80PreLegalizerCombiner, DEBUG_TYPE,
                       false)
 INITIALIZE_PASS_DEPENDENCY(TargetPassConfig)
 INITIALIZE_PASS_DEPENDENCY(GISelValueTrackingAnalysisLegacy)
+INITIALIZE_PASS_DEPENDENCY(GISelCSEAnalysisWrapperPass)
 INITIALIZE_PASS_END(Z80PreLegalizerCombiner, DEBUG_TYPE,
                     "Combine Z80 machine instrs before legalization", false,
                     false)

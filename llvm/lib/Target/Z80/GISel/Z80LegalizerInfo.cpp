@@ -1177,6 +1177,8 @@ Z80LegalizerInfo::legalizeShift(LegalizerHelper &Helper, MachineInstr &MI,
           getIConstantVRegValWithLookThrough(MI.getOperand(2).getReg(), MRI)) {
     if (Ty == LLT::scalar(8) && Amt->Value.uge(1) && Amt->Value.ule(2))
       return LegalizerHelper::AlreadyLegal;
+    if (Subtarget.has24BitEZ80Ops() && Opc == G_LSHR && Ty == LLT::scalar(8) && Amt->Value.uge(3) && Amt->Value.ule(7))
+      return LegalizerHelper::AlreadyLegal;
     if ((Opc == G_ASHR || Opc == G_LSHR) && Ty == LLT::scalar(16) &&
         Amt->Value == 1)
       return LegalizerHelper::AlreadyLegal;
