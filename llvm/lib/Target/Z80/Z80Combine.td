@@ -124,6 +124,19 @@ def z80_word_shift : GICombineRule<
          [{ return matchWordShift(*${root}, MRI, STI, *VT, ${matchinfo}); }]),
   (apply [{ Helper.applyBuildFn(*${root}, ${matchinfo}); }])>;
 
+def z80_or_to_add : GICombineRule<
+  (defs root:$mi),
+  (match (wip_match_opcode G_OR):$mi,
+         [{ return Helper.matchCombineOrToAdd(*${mi}) &&
+                   !preferBitSet(*${mi}, MRI, STI); }]),
+  (apply [{ Helper.applyCombineOrToAdd(*${mi}); }])>;
+
+def z80_conditional_word_op : GICombineRule<
+  (defs root:$root, build_fn_matchinfo:$matchinfo),
+  (match (wip_match_opcode G_OR, G_ADD, G_SUB):$root,
+         [{ return matchConditionalWordOp(*${root}, MRI, STI, ${matchinfo}); }]),
+  (apply [{ Helper.applyBuildFn(*${root}, ${matchinfo}); }])>;
+
 def z80_mul_by_3 : GICombineRule<
   (defs root:$dst),
   (match (G_MUL $dst, $x, 3),
@@ -145,7 +158,8 @@ def Z80PreLegalizerCombiner
         load_or_combine, lower_is_power_of_two, merge_of_x_and_undef,
         merge_of_x_and_zero, merge_unmerge, mulh_combines, z80_mul_by_3,
         narrow_count_zext, narrow_icmp, narrow_load, narrow_op, not_cmp_fold,
-        opt_brcond_by_inverting_cond, or_to_add, overflow_combines, phi_combines,
+        opt_brcond_by_inverting_cond, z80_conditional_word_op, z80_or_to_add,
+        overflow_combines, phi_combines,
         ptr_add_const_immed, ptr_add_global_immed, ptr_add_immed_chain,
         select_combines, sext_to_zext,
         shift_immed_chain, shift_of_shifted_logic_chain, shl_ashr_to_sext_inreg,

@@ -180,6 +180,89 @@ static bool matchWordShift(MachineInstr &MI, MachineRegisterInfo &MRI, const Z80
   return false;
 }
 
+// Keep disjoint single-bit ORs available for SET instead of adding a constant
+// held in another register pair. Leave bit 0 for INC.
+static bool preferBitSet(MachineInstr &MI, MachineRegisterInfo &MRI, const Z80Subtarget &STI) {
+  LLT Ty = MRI.getType(MI.getOperand(0).getReg());
+  if (!Ty.isScalar())
+    return false;
+
+  unsigned Size = Ty.getSizeInBits();
+  if (Size != 8 && Size != 16 && !(Size == 24 && STI.is24Bit()))
+    return false;
+
+  for (unsigned Idx : {1, 2})
+    if (auto K = getIConstantVRegValWithLookThrough(MI.getOperand(Idx).getReg(), MRI))
+      return K->Value.isPowerOf2() && K->Value.ugt(1) && K->Value.getActiveBits() <= 16;
+
+  return false;
+}
+
+// Select between the original value and a single INC, DEC, or SET.
+// Materializing a boolean as a word and then shifting it can otherwise
+// require two calls.
+static bool matchConditionalWordOp(MachineInstr &MI, MachineRegisterInfo &MRI, const Z80Subtarget &STI,
+                                   std::function<void(MachineIRBuilder &)> &MatchInfo) {
+  Register Dst = MI.getOperand(0).getReg();
+  LLT Ty = MRI.getType(Dst);
+  if (!Ty.isScalar())
+    return false;
+
+  unsigned Size = Ty.getSizeInBits();
+  unsigned Opc = MI.getOpcode();
+  bool IsWord = Size == 16 || (Size == 24 && STI.is24Bit());
+  if (!IsWord && !(Opc == TargetOpcode::G_OR && Size == 8))
+    return false;
+
+  Register Base, Cond;
+  int64_t Imm = 0;
+  auto CondS1 = m_all_of(m_Reg(Cond), m_SpecificType(LLT::scalar(1)));
+  auto ZExt = m_OneNonDBGUse(m_GZExt(CondS1));
+  auto SExt = m_OneNonDBGUse(m_GSExt(CondS1));
+
+  if (Opc == TargetOpcode::G_OR) {
+    int64_t Bit = 0;
+    auto Shift = m_OneNonDBGUse(m_GShl(ZExt, m_ICst(Bit)));
+    int64_t MinBit = Size == 8 ? 3 : 0;
+    int64_t MaxBit = Size == 8 ? 8 : 16;
+
+    if ((Size == 8 || !mi_match(Dst, MRI, m_GOr(m_Reg(Base), ZExt))) &&
+        (!mi_match(Dst, MRI, m_GOr(m_Reg(Base), Shift)) || Bit < MinBit || Bit >= MaxBit))
+      return false;
+
+    Imm = int64_t(1) << Bit;
+  } else if (Opc == TargetOpcode::G_ADD) {
+    if (mi_match(Dst, MRI, m_GAdd(m_Reg(Base), ZExt)))
+      Imm = 1;
+    else if (mi_match(Dst, MRI, m_GAdd(m_Reg(Base), SExt)))
+      Imm = -1;
+    else
+      return false;
+  } else {
+    if (mi_match(Dst, MRI, m_GSub(m_Reg(Base), ZExt)))
+      Imm = -1;
+    else if (mi_match(Dst, MRI, m_GSub(m_Reg(Base), SExt)))
+      Imm = 1;
+    else
+      return false;
+
+    Opc = TargetOpcode::G_ADD;
+  }
+
+  // A constant base folds the update into another constant. In particular,
+  // select C, K+1, K becomes K + zext C again in the generic combiner.
+  if (getIConstantVRegValWithLookThrough(Base, MRI))
+    return false;
+
+  MatchInfo = [=, &MI](MachineIRBuilder &B) {
+    B.setInstrAndDebugLoc(MI);
+    auto K = B.buildConstant(Ty, Imm);
+    auto Updated = B.buildInstr(Opc, {Ty}, {Base, K});
+    B.buildSelect(Dst, Cond, Updated, Base);
+  };
+  return true;
+}
+
 static bool isInlineByteLShr(int64_t Shift, const Z80Subtarget &STI) {
   return Shift > 0 && Shift < 8 && (Shift <= 2 || STI.has24BitEZ80Ops());
 }
