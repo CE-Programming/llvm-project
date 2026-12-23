@@ -1363,8 +1363,7 @@ define i32 @load.p3i32.1() {
 ; EZ80-NEXT:    ld iyl, 1
 ; EZ80-NEXT:    ld iyh, 0
 ; EZ80-NEXT:    in0 a, (1)
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    inc.sis bc
 ; EZ80-NEXT:    in d, (bc)
 ; EZ80-NEXT:    lea.sis bc, iy + 2
@@ -1522,8 +1521,7 @@ define i64 @load.p3i64.1() {
 ; EZ80-NEXT:    ld iyh, 0
 ; EZ80-NEXT:    in0 a, (1)
 ; EZ80-NEXT:    ld (ix - 3), a
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    inc.sis bc
 ; EZ80-NEXT:    in d, (bc)
 ; EZ80-NEXT:    lea.sis bc, iy + 2
@@ -3131,8 +3129,7 @@ define void @store.p3i32.1(i32) {
 ; EZ80-NEXT:    ld d, h
 ; EZ80-NEXT:    ; kill: def $l killed $l killed $uhl
 ; EZ80-NEXT:    out0 (1), l
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    inc.sis bc
 ; EZ80-NEXT:    out (bc), d
 ; EZ80-NEXT:    lea.sis bc, iy + 2
@@ -3301,8 +3298,7 @@ define void @store.p3i64.1(i64) {
 ; EZ80-NEXT:    ld h, b
 ; EZ80-NEXT:    ; kill: def $c killed $c killed $ubc
 ; EZ80-NEXT:    out0 (1), c
-; EZ80-NEXT:    ld c, iyl
-; EZ80-NEXT:    ld b, iyh
+; EZ80-NEXT:    lea bc, iy + 0
 ; EZ80-NEXT:    inc.sis bc
 ; EZ80-NEXT:    out (bc), h
 ; EZ80-NEXT:    lea.sis bc, iy + 2

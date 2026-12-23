@@ -30,10 +30,7 @@ define i16 @cmp0_o16(i16 %x, ptr nocapture readonly %p) {
 ; EZ80-NEXT:    jr BB0_1
 ; EZ80-NEXT:    private BB0_3
 ; EZ80-NEXT:  BB0_3: ; %exit
-; EZ80-NEXT:    ex de, hl
-; EZ80-NEXT:    ld e, iyl
-; EZ80-NEXT:    ld d, iyh
-; EZ80-NEXT:    ex de, hl
+; EZ80-NEXT:    lea hl, iy + 0
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
 entry:
