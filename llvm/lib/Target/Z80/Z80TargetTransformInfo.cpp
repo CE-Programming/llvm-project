@@ -126,10 +126,13 @@ InstructionCost Z80TTIImpl::getArithmeticInstrCost(
   }
   case Instruction::Mul: {
     bool ByteOperands = Bits == 8;
-    if (Args.size() == 2)
-      ByteOperands = llvm::all_of(Args, [&](const Value *V) {
+    if (!ByteOperands && Args.size() == 2) {
+      bool ByteSquare = Bits == 16 && Args[0] == Args[1] && I &&
+                        I->getOpcode() == Instruction::Mul && I->hasNoUnsignedWrap();
+      ByteOperands = ByteSquare || llvm::all_of(Args, [&](const Value *V) {
         return computeKnownBits(V, DL).countMaxActiveBits() <= 8;
       });
+    }
     if (ByteOperands && ST->hasZ180Ops() &&
         (Bits == 8 || z80UseWideByteMultiply())) {
       // Two byte moves pack the operands, followed by MLT (two fetched bytes

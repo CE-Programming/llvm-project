@@ -2284,8 +2284,13 @@ Z80LegalizerInfo::legalizeMultiply(LegalizerHelper &Helper, MachineInstr &MI,
   auto IsByte = [&](Register Reg) {
     return VT->getKnownBits(Reg).countMaxActiveBits() <= 8;
   };
+
+  // An unsigned word square with no wrap implies its operand fits in a
+  // byte. The largest possible product is 255 * 255.
+  bool ByteSquare = Ty == LLT::scalar(16) && LHS == RHS && MI.getFlag(MachineInstr::NoUWrap);
+
   if (!EnableWideByteMultiply || !Subtarget.hasZ180Ops() ||
-      !IsByte(LHS) || !IsByte(RHS)) {
+      (!ByteSquare && (!IsByte(LHS) || !IsByte(RHS)))) {
     Register Src = LHS;
     auto Constant = getIConstantVRegValWithLookThrough(RHS, MRI);
     if (!Constant) {
@@ -2414,10 +2419,9 @@ Z80LegalizerInfo::legalizeMultiply(LegalizerHelper &Helper, MachineInstr &MI,
     return Helper.libcall(MI, LocObserver);
   }
 
-  auto Low = Builder.buildTrunc(LLT::scalar(8), RHS);
-  auto High = Builder.buildTrunc(LLT::scalar(8), LHS);
-  Builder.buildCopy(
-      Dst, buildByteProduct(Builder, Ty, Low.getReg(0), High.getReg(0)));
+  Register Low = Builder.buildTrunc(LLT::scalar(8), RHS).getReg(0);
+  Register High = LHS == RHS ? Low : Builder.buildTrunc(LLT::scalar(8), LHS).getReg(0);
+  Builder.buildCopy(Dst, buildByteProduct(Builder, Ty, Low, High));
   MI.eraseFromParent();
   return LegalizerHelper::Legalized;
 }

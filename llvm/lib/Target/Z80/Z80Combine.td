@@ -118,6 +118,12 @@ def z80_extending_loads : GICombineRule<
     Helper.applyCombineExtendingLoads(*${root}, ${matchinfo});
   }])>;
 
+def z80_byte_product : GICombineRule<
+  (defs root:$root, build_fn_matchinfo:$matchinfo),
+  (match (wip_match_opcode G_MUL):$root,
+         [{ return matchByteProduct(*${root}, MRI, STI, *VT, ${matchinfo}); }]),
+  (apply [{ Helper.applyBuildFn(*${root}, ${matchinfo}); }])>;
+
 def z80_word_shift : GICombineRule<
   (defs root:$root, build_fn_matchinfo:$matchinfo),
   (match (wip_match_opcode G_TRUNC):$root,
@@ -157,6 +163,7 @@ def Z80PreLegalizerCombiner
         z80_identity_combines, z80_intdiv_combines, known_bits_simplifications,
         load_or_combine, lower_is_power_of_two, merge_of_x_and_undef,
         merge_of_x_and_zero, merge_unmerge, mulh_combines, z80_mul_by_3,
+        z80_byte_product,
         narrow_count_zext, narrow_icmp, narrow_load, narrow_op, not_cmp_fold,
         opt_brcond_by_inverting_cond, z80_conditional_word_op, z80_or_to_add,
         overflow_combines, phi_combines,

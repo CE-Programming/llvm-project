@@ -13,6 +13,7 @@
 
 #include "MCTargetDesc/Z80MCTargetDesc.h"
 #include "Z80.h"
+#include "Z80CodeGenOptions.h"
 #include "Z80InstrInfo.h"
 #include "Z80LegalizerInfo.h"
 #include "Z80Subtarget.h"
@@ -124,11 +125,110 @@ static void applyMaskedXorCompare(MachineInstr &MI, MachineIRBuilder &Builder,
   MI.eraseFromParent();
 }
 
+// Narrow wide multiplies whose operands fit in bytes, or consecutive factors
+// from counting-loop closed forms where N fits in a byte. When N is zero,
+// truncating the smaller factor is safe because the product is zero either way.
+static bool matchByteProduct(MachineInstr &MI, MachineRegisterInfo &MRI, const Z80Subtarget &STI,
+                             GISelValueTracking &VT, std::function<void(MachineIRBuilder &)> &MatchInfo) {
+  if (!STI.hasZ180Ops() || !z80UseWideByteMultiply())
+    return false;
+
+  Register Dst = MI.getOperand(0).getReg();
+  LLT Ty = MRI.getType(Dst);
+  if (!Ty.isScalar() || Ty.getSizeInBits() < 16)
+    return false;
+
+  LLT Byte = LLT::scalar(8);
+  LLT Word = LLT::scalar(16);
+  LLT MulTy = Word;
+  if (Ty.getSizeInBits() >= 24 && STI.has24BitEZ80Ops())
+    MulTy = LLT::scalar(24);
+
+  auto BuildByteMul = [=, &MI](Register LHS, Register RHS) {
+    return [=, &MI](MachineIRBuilder &B) {
+      B.setInstrAndDebugLoc(MI);
+
+      auto L = B.buildZExt(MulTy, B.buildTrunc(Byte, LHS));
+      auto R = B.buildZExt(MulTy, B.buildTrunc(Byte, RHS));
+
+      if (Ty == MulTy)
+        B.buildMul(Dst, L, R);
+      else
+        B.buildZExt(Dst, B.buildMul(MulTy, L, R));
+    };
+  };
+
+  Register A = MI.getOperand(1).getReg();
+  Register B = MI.getOperand(2).getReg();
+
+  bool AIsByte = VT.getKnownBits(A).countMaxActiveBits() <= 8;
+  bool BIsByte = VT.getKnownBits(B).countMaxActiveBits() <= 8;
+  if (AIsByte && BIsByte) {
+    if (Ty == MulTy)
+      return false;
+
+    MatchInfo = BuildByteMul(A, B);
+    return true;
+  }
+
+  Register X = A;
+  Register Y = B;
+  bool HasZExt = false;
+  if (mi_match(A, MRI, m_GZExt(m_Reg(X))) && mi_match(B, MRI, m_GZExt(m_Reg(Y))) &&
+      MRI.getType(X).getSizeInBits() > 8 && MRI.getType(Y).getSizeInBits() > 8) {
+    HasZExt = true;
+  } else {
+    X = A;
+    Y = B;
+  }
+
+  auto Split = [&](Register R) -> std::pair<Register, int64_t> {
+    Register Base;
+    int64_t K;
+    if (mi_match(R, MRI, m_GAdd(m_Reg(Base), m_ICst(K))))
+      return {Base, K};
+    return {R, 0};
+  };
+
+  auto [BaseX, KX] = Split(X);
+  auto [BaseY, KY] = Split(Y);
+  if (BaseX != BaseY)
+    return false;
+
+  if (KX < KY) {
+    std::swap(A, B);
+    std::swap(X, Y);
+    std::swap(KX, KY);
+  }
+
+  if (KX > 0 || uint64_t(KX) - uint64_t(KY) != 1 ||
+      VT.getKnownBits(BaseX).countMaxActiveBits() > 8)
+    return false;
+
+  // A non-positive offset cannot increase the maximum. If it can cause
+  // underflow, require a factor to be known non-negative to rule that out.
+  if (KX < 0) {
+    bool NonNeg =
+        (HasZExt && (MRI.getVRegDef(A)->getFlag(MachineInstr::NonNeg) ||
+                     MRI.getVRegDef(B)->getFlag(MachineInstr::NonNeg))) ||
+        VT.getKnownBits(X).isNonNegative() || VT.getKnownBits(Y).isNonNegative();
+    if (!NonNeg)
+      return false;
+  }
+
+  MatchInfo = BuildByteMul(X, Y);
+  return true;
+}
+
 static bool matchWordShift(MachineInstr &MI, MachineRegisterInfo &MRI, const Z80Subtarget &STI,
                            GISelValueTracking &VT, std::function<void(MachineIRBuilder &)> &MatchInfo) {
   Register Dst = MI.getOperand(0).getReg();
   LLT Ty = MRI.getType(Dst);
-  if (Ty != LLT::scalar(16))
+  if (!Ty.isScalar())
+    return false;
+
+  unsigned Bits = Ty.getSizeInBits();
+  if (Bits != 16 && !(Bits == 24 && STI.has24BitEZ80Ops()))
     return false;
 
   Register Wide = MI.getOperand(1).getReg();
@@ -136,7 +236,7 @@ static bool matchWordShift(MachineInstr &MI, MachineRegisterInfo &MRI, const Z80
     return false;
 
   LLT WideTy = MRI.getType(Wide);
-  if (!WideTy.isScalar() || WideTy.getSizeInBits() <= 16)
+  if (!WideTy.isScalar() || WideTy.getSizeInBits() <= Bits)
     return false;
 
   unsigned Opc = MRI.getVRegDef(Wide)->getOpcode();
@@ -146,7 +246,7 @@ static bool matchWordShift(MachineInstr &MI, MachineRegisterInfo &MRI, const Z80
   // and the extension supplies the same fill bits as the narrow shift.
   if ((mi_match(Wide, MRI, m_GLShr(m_GZExt(m_Reg(X)), m_Reg(Amt))) ||
        mi_match(Wide, MRI, m_GAShr(m_GSExt(m_Reg(X)), m_Reg(Amt)))) &&
-      MRI.getType(X) == Ty && VT.getKnownBits(Amt).getMaxValue().ult(16)) {
+      MRI.getType(X) == Ty && VT.getKnownBits(Amt).getMaxValue().ult(Bits)) {
     MatchInfo = [=, &MI](MachineIRBuilder &B) {
       B.setInstrAndDebugLoc(MI);
       B.buildInstr(Opc, {Dst}, {X, Amt});
@@ -155,7 +255,7 @@ static bool matchWordShift(MachineInstr &MI, MachineRegisterInfo &MRI, const Z80
   }
 
   if (mi_match(Wide, MRI, m_GShl(m_Reg(X), m_Reg(Amt))) &&
-      VT.getKnownBits(Amt).getMaxValue().ult(16)) {
+      VT.getKnownBits(Amt).getMaxValue().ult(Bits)) {
     MatchInfo = [=, &MI](MachineIRBuilder &B) {
       B.setInstrAndDebugLoc(MI);
       B.buildShl(Dst, B.buildTrunc(Ty, X), Amt);
@@ -165,7 +265,7 @@ static bool matchWordShift(MachineInstr &MI, MachineRegisterInfo &MRI, const Z80
 
   // When only a word of a right-shifted odd-width value is needed, the upper
   // bits introduced by widening to 24 bits cannot reach the result.
-  if (STI.has24BitEZ80Ops() && WideTy.getSizeInBits() < 24 &&
+  if (STI.has24BitEZ80Ops() && Bits == 16 && WideTy.getSizeInBits() < 24 &&
       (mi_match(Wide, MRI, m_GLShr(m_Reg(X), m_Reg(Amt))) ||
        mi_match(Wide, MRI, m_GAShr(m_Reg(X), m_Reg(Amt)))) &&
       VT.getKnownBits(Amt).getMaxValue().ule(WideTy.getSizeInBits() - 16)) {

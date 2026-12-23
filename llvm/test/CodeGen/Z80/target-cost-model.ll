@@ -143,6 +143,7 @@ define void @word_ops(i16 %x) {
 ; ADL: costs of RThru:15 CodeSize:10 Lat:15 SizeLat:15 for: %mul31 = mul i16
 ; ADL: costs of RThru:16 CodeSize:11 Lat:16 SizeLat:16 for: %mul63 = mul i16
 ; ADL: costs of 6 for: %mul255 = mul i16
+; ADL: costs of RThru:5 CodeSize:4 Lat:5 SizeLat:5 for: %square = mul nuw i16
 ; ADL: costs of 7 for: %signed = ashr i16
 ; ADL: costs of 7 for: %mid = lshr i16
 ; ADL: costs of 9 for: %top = lshr i16
@@ -150,11 +151,13 @@ define void @word_ops(i16 %x) {
 ; SHORT: costs of RThru:13 CodeSize:10 Lat:13 SizeLat:13 for: %mul31 = mul i16
 ; SHORT: costs of RThru:14 CodeSize:11 Lat:14 SizeLat:14 for: %mul63 = mul i16
 ; SHORT: costs of 6 for: %mul255 = mul i16
+; SHORT: costs of RThru:5 CodeSize:4 Lat:5 SizeLat:5 for: %square = mul nuw i16
 ; SHORT: costs of 6 for: %signed = ashr i16
 ; SHORT: costs of 7 for: %mid = lshr i16
   %mul31 = mul i16 %x, 31
   %mul63 = mul i16 %x, 63
   %mul255 = mul i16 %x, 255
+  %square = mul nuw i16 %x, %x
   %signed = ashr i16 %x, 8
   %mid = lshr i16 %x, 10
   %top = lshr i16 %x, 13

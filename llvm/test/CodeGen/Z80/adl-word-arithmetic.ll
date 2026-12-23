@@ -313,3 +313,134 @@ define void @odd_load_store(ptr %src, ptr %dst) {
   store i17 %v, ptr %dst, align 1
   ret void
 }
+
+; CHECK-LABEL: _word_square:
+; CHECK: mlt
+; CHECK-NOT: call __smulu
+; CHECK: ret
+define i16 @word_square(i16 %x) optsize {
+  %p = mul nuw i16 %x, %x
+  ret i16 %p
+}
+
+; CHECK-LABEL: _wrapping_square:
+; CHECK: call __smulu
+; CHECK: ret
+define i16 @wrapping_square(i16 %x) optsize {
+  %p = mul i16 %x, %x
+  ret i16 %p
+}
+
+; CHECK-LABEL: _neighbors:
+; CHECK: mlt
+; CHECK: srl
+; CHECK: rr
+; CHECK: ret
+define i16 @neighbors(i16 %x) optsize {
+  %n = and i16 %x, 255
+  %prev = add i16 %n, -1
+  %a = zext i16 %n to i17
+  %b = zext i16 %prev to i17
+  %p = mul i17 %b, %a
+  %v = lshr i17 %p, 1
+  %r = trunc i17 %v to i16
+  ret i16 %r
+}
+
+; CHECK-LABEL: _offset_neighbors:
+; CHECK: mlt
+; CHECK: srl
+; CHECK: rr
+; CHECK: ret
+define i16 @offset_neighbors(i16 %x) optsize {
+  %n = and i16 %x, 255
+  %u = add i16 %n, -1
+  %v = add i16 %n, -2
+  %a = zext nneg i16 %u to i17
+  %b = zext i16 %v to i17
+  %p = mul i17 %a, %b
+  %s = lshr i17 %p, 1
+  %r = trunc i17 %s to i16
+  ret i16 %r
+}
+
+; CHECK-LABEL: _offset_may_underflow:
+; CHECK: call __imulu
+; CHECK: ret
+define i16 @offset_may_underflow(i16 %x) optsize {
+  %n = and i16 %x, 255
+  %u = add i16 %n, -1
+  %v = add i16 %n, -2
+  %a = zext i16 %u to i17
+  %b = zext i16 %v to i17
+  %p = mul i17 %a, %b
+  %s = lshr i17 %p, 1
+  %r = trunc i17 %s to i16
+  ret i16 %r
+}
+
+; CHECK-LABEL: _neighbors_24:
+; CHECK-NOT: call __lmulu
+; CHECK-NOT: call __lshru
+; CHECK: mlt
+; CHECK: call __ishru_1
+; CHECK: ret
+define i24 @neighbors_24(i8 %x) optsize {
+  %n = zext i8 %x to i24
+  %u = add nsw i24 %n, -1
+  %a = zext nneg i24 %u to i25
+  %v = add nsw i24 %n, -2
+  %b = zext i24 %v to i25
+  %p = mul i25 %a, %b
+  %s = lshr i25 %p, 1
+  %r = trunc nuw i25 %s to i24
+  ret i24 %r
+}
+
+; CHECK-LABEL: _consec_16:
+; CHECK-NOT: call __smulu
+; CHECK: mlt
+; CHECK: ret
+define i16 @consec_16(i8 %x) optsize {
+  %n = zext i8 %x to i16
+  %prev = add nsw i16 %n, -1
+  %p = mul i16 %prev, %n
+  ret i16 %p
+}
+
+; CHECK-LABEL: _consec_24:
+; CHECK-NOT: call __imulu
+; CHECK: mlt
+; CHECK: ret
+define i24 @consec_24(i8 %x) optsize {
+  %n = zext i8 %x to i24
+  %prev = add nsw i24 %n, -1
+  %p = mul nsw i24 %prev, %n
+  ret i24 %p
+}
+
+; CHECK-LABEL: _mul_i17_bytes:
+; CHECK-NOT: call __imulu
+; CHECK: mlt
+; CHECK: srl
+; CHECK: rr
+; CHECK: ret
+define i16 @mul_i17_bytes(i8 %a, i8 %b) optsize {
+  %xa = zext i8 %a to i17
+  %xb = zext i8 %b to i17
+  %p = mul i17 %xa, %xb
+  %s = lshr i17 %p, 1
+  %r = trunc i17 %s to i16
+  ret i16 %r
+}
+
+; CHECK-LABEL: _mul_i32_bytes:
+; CHECK-NOT: call __lmulu
+; CHECK: mlt
+; CHECK: ret
+define i32 @mul_i32_bytes(i8 %a, i8 %b) optsize {
+  %xa = zext i8 %a to i32
+  %xb = zext i8 %b to i32
+  %p = mul i32 %xa, %xb
+  ret i32 %p
+}
