@@ -59,9 +59,8 @@ define void @icmp.eq.i16.0(i16) {
 ; Z80-NEXT:    add ix, sp
 ; Z80-NEXT:    ld l, (ix + 4)
 ; Z80-NEXT:    ld h, (ix + 5)
-; Z80-NEXT:    add hl, bc
-; Z80-NEXT:    or a, a
-; Z80-NEXT:    sbc hl, bc
+; Z80-NEXT:    ld a, h
+; Z80-NEXT:    or a, l
 ; Z80-NEXT:    call z, _external
 ; Z80-NEXT:    pop ix
 ; Z80-NEXT:    ret
@@ -72,9 +71,8 @@ define void @icmp.eq.i16.0(i16) {
 ; EZ80-CODE16-NEXT:    ld ix, 0
 ; EZ80-CODE16-NEXT:    add ix, sp
 ; EZ80-CODE16-NEXT:    ld hl, (ix + 4)
-; EZ80-CODE16-NEXT:    add hl, bc
-; EZ80-CODE16-NEXT:    or a, a
-; EZ80-CODE16-NEXT:    sbc hl, bc
+; EZ80-CODE16-NEXT:    ld a, h
+; EZ80-CODE16-NEXT:    or a, l
 ; EZ80-CODE16-NEXT:    call z, _external
 ; EZ80-CODE16-NEXT:    pop ix
 ; EZ80-CODE16-NEXT:    ret
@@ -85,9 +83,8 @@ define void @icmp.eq.i16.0(i16) {
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
 ; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    add.sis hl, bc
-; EZ80-NEXT:    or a, a
-; EZ80-NEXT:    sbc.sis hl, bc
+; EZ80-NEXT:    ld a, h
+; EZ80-NEXT:    or a, l
 ; EZ80-NEXT:    call z, _external
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
@@ -197,9 +194,8 @@ define void @icmp.ne.i16.0(i16) {
 ; Z80-NEXT:    add ix, sp
 ; Z80-NEXT:    ld l, (ix + 4)
 ; Z80-NEXT:    ld h, (ix + 5)
-; Z80-NEXT:    add hl, bc
-; Z80-NEXT:    or a, a
-; Z80-NEXT:    sbc hl, bc
+; Z80-NEXT:    ld a, h
+; Z80-NEXT:    or a, l
 ; Z80-NEXT:    call nz, _external
 ; Z80-NEXT:    pop ix
 ; Z80-NEXT:    ret
@@ -210,9 +206,8 @@ define void @icmp.ne.i16.0(i16) {
 ; EZ80-CODE16-NEXT:    ld ix, 0
 ; EZ80-CODE16-NEXT:    add ix, sp
 ; EZ80-CODE16-NEXT:    ld hl, (ix + 4)
-; EZ80-CODE16-NEXT:    add hl, bc
-; EZ80-CODE16-NEXT:    or a, a
-; EZ80-CODE16-NEXT:    sbc hl, bc
+; EZ80-CODE16-NEXT:    ld a, h
+; EZ80-CODE16-NEXT:    or a, l
 ; EZ80-CODE16-NEXT:    call nz, _external
 ; EZ80-CODE16-NEXT:    pop ix
 ; EZ80-CODE16-NEXT:    ret
@@ -223,9 +218,8 @@ define void @icmp.ne.i16.0(i16) {
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
 ; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    add.sis hl, bc
-; EZ80-NEXT:    or a, a
-; EZ80-NEXT:    sbc.sis hl, bc
+; EZ80-NEXT:    ld a, h
+; EZ80-NEXT:    or a, l
 ; EZ80-NEXT:    call nz, _external
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
@@ -872,15 +866,11 @@ define void @icmp.slt.i16(i16, i16) {
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
 ; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    ld iy, (ix + 9)
-; EZ80-NEXT:    ld.sis de, -32768
-; EZ80-NEXT:    add.sis iy, de
-; EZ80-NEXT:    add.sis hl, de
+; EZ80-NEXT:    ld de, (ix + 9)
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    lea de, iy + 0
-; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
-; EZ80-NEXT:    call c, _external
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    call m, _external
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   icmp slt i16 %0, %1
@@ -898,11 +888,8 @@ define void @icmp.slt.i16.0(i16) {
 ; Z80-NEXT:    add ix, sp
 ; Z80-NEXT:    ld l, (ix + 4)
 ; Z80-NEXT:    ld h, (ix + 5)
-; Z80-NEXT:    ld de, -32768
-; Z80-NEXT:    add hl, de
-; Z80-NEXT:    or a, a
-; Z80-NEXT:    sbc hl, de
-; Z80-NEXT:    call c, _external
+; Z80-NEXT:    bit 7, h
+; Z80-NEXT:    call nz, _external
 ; Z80-NEXT:    pop ix
 ; Z80-NEXT:    ret
 ;
@@ -912,11 +899,8 @@ define void @icmp.slt.i16.0(i16) {
 ; EZ80-CODE16-NEXT:    ld ix, 0
 ; EZ80-CODE16-NEXT:    add ix, sp
 ; EZ80-CODE16-NEXT:    ld hl, (ix + 4)
-; EZ80-CODE16-NEXT:    ld de, -32768
-; EZ80-CODE16-NEXT:    add hl, de
-; EZ80-CODE16-NEXT:    or a, a
-; EZ80-CODE16-NEXT:    sbc hl, de
-; EZ80-CODE16-NEXT:    call c, _external
+; EZ80-CODE16-NEXT:    bit 7, h
+; EZ80-CODE16-NEXT:    call nz, _external
 ; EZ80-CODE16-NEXT:    pop ix
 ; EZ80-CODE16-NEXT:    ret
 ;
@@ -926,12 +910,8 @@ define void @icmp.slt.i16.0(i16) {
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
 ; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    ld.sis de, -32768
-; EZ80-NEXT:    add.sis hl, de
-; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    or a, a
-; EZ80-NEXT:    sbc.sis hl, de
-; EZ80-NEXT:    call c, _external
+; EZ80-NEXT:    bit 7, h
+; EZ80-NEXT:    call nz, _external
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   icmp slt i16 %0, 0
@@ -979,13 +959,11 @@ define void @icmp.slt.i16.64(i16) {
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
 ; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    ld.sis de, -32768
-; EZ80-NEXT:    add.sis hl, de
-; EZ80-NEXT:    ld.sis de, -32704
+; EZ80-NEXT:    ld.sis de, 64
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
-; EZ80-NEXT:    call c, _external
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    call m, _external
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   icmp slt i16 %0, 64
@@ -1041,16 +1019,12 @@ define void @icmp.sle.i16(i16, i16) {
 ; EZ80-NEXT:    push ix
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
-; EZ80-NEXT:    ld iy, (ix + 6)
+; EZ80-NEXT:    ld de, (ix + 6)
 ; EZ80-NEXT:    ld hl, (ix + 9)
-; EZ80-NEXT:    ld.sis de, -32768
-; EZ80-NEXT:    add.sis iy, de
-; EZ80-NEXT:    add.sis hl, de
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    lea de, iy + 0
-; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
-; EZ80-NEXT:    call nc, _external
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    call p, _external
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   icmp sle i16 %0, %1
@@ -1098,13 +1072,11 @@ define void @icmp.sle.i16.0(i16) {
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
 ; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    ld.sis de, -32768
-; EZ80-NEXT:    add.sis hl, de
-; EZ80-NEXT:    inc.sis de
+; EZ80-NEXT:    ld.sis de, 1
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
-; EZ80-NEXT:    call c, _external
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    call m, _external
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   icmp sle i16 %0, 0
@@ -1152,13 +1124,11 @@ define void @icmp.sle.i16.64(i16) {
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
 ; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    ld.sis de, -32768
-; EZ80-NEXT:    add.sis hl, de
-; EZ80-NEXT:    ld.sis de, -32703
+; EZ80-NEXT:    ld.sis de, 65
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
-; EZ80-NEXT:    call c, _external
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    call m, _external
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   icmp sle i16 %0, 64
@@ -1214,16 +1184,12 @@ define void @icmp.sgt.i16(i16, i16) {
 ; EZ80-NEXT:    push ix
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
-; EZ80-NEXT:    ld iy, (ix + 6)
+; EZ80-NEXT:    ld de, (ix + 6)
 ; EZ80-NEXT:    ld hl, (ix + 9)
-; EZ80-NEXT:    ld.sis de, -32768
-; EZ80-NEXT:    add.sis iy, de
-; EZ80-NEXT:    add.sis hl, de
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    lea de, iy + 0
-; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
-; EZ80-NEXT:    call c, _external
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    call m, _external
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   icmp sgt i16 %0, %1
@@ -1271,13 +1237,11 @@ define void @icmp.sgt.i16.0(i16) {
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
 ; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    ld.sis de, -32768
-; EZ80-NEXT:    add.sis hl, de
-; EZ80-NEXT:    inc.sis de
+; EZ80-NEXT:    ld.sis de, 1
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
-; EZ80-NEXT:    call nc, _external
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    call p, _external
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   icmp sgt i16 %0, 0
@@ -1325,13 +1289,11 @@ define void @icmp.sgt.i16.64(i16) {
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
 ; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    ld.sis de, -32768
-; EZ80-NEXT:    add.sis hl, de
-; EZ80-NEXT:    ld.sis de, -32703
+; EZ80-NEXT:    ld.sis de, 65
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
-; EZ80-NEXT:    call nc, _external
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    call p, _external
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   icmp sgt i16 %0, 64
@@ -1388,15 +1350,11 @@ define void @icmp.sge.i16(i16, i16) {
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
 ; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    ld iy, (ix + 9)
-; EZ80-NEXT:    ld.sis de, -32768
-; EZ80-NEXT:    add.sis iy, de
-; EZ80-NEXT:    add.sis hl, de
+; EZ80-NEXT:    ld de, (ix + 9)
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    lea de, iy + 0
-; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
-; EZ80-NEXT:    call nc, _external
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    call p, _external
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   icmp sge i16 %0, %1
@@ -1414,11 +1372,8 @@ define void @icmp.sge.i16.0(i16) {
 ; Z80-NEXT:    add ix, sp
 ; Z80-NEXT:    ld l, (ix + 4)
 ; Z80-NEXT:    ld h, (ix + 5)
-; Z80-NEXT:    ld de, -32768
-; Z80-NEXT:    add hl, de
-; Z80-NEXT:    or a, a
-; Z80-NEXT:    sbc hl, de
-; Z80-NEXT:    call nc, _external
+; Z80-NEXT:    bit 7, h
+; Z80-NEXT:    call z, _external
 ; Z80-NEXT:    pop ix
 ; Z80-NEXT:    ret
 ;
@@ -1428,11 +1383,8 @@ define void @icmp.sge.i16.0(i16) {
 ; EZ80-CODE16-NEXT:    ld ix, 0
 ; EZ80-CODE16-NEXT:    add ix, sp
 ; EZ80-CODE16-NEXT:    ld hl, (ix + 4)
-; EZ80-CODE16-NEXT:    ld de, -32768
-; EZ80-CODE16-NEXT:    add hl, de
-; EZ80-CODE16-NEXT:    or a, a
-; EZ80-CODE16-NEXT:    sbc hl, de
-; EZ80-CODE16-NEXT:    call nc, _external
+; EZ80-CODE16-NEXT:    bit 7, h
+; EZ80-CODE16-NEXT:    call z, _external
 ; EZ80-CODE16-NEXT:    pop ix
 ; EZ80-CODE16-NEXT:    ret
 ;
@@ -1442,12 +1394,8 @@ define void @icmp.sge.i16.0(i16) {
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
 ; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    ld.sis de, -32768
-; EZ80-NEXT:    add.sis hl, de
-; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    or a, a
-; EZ80-NEXT:    sbc.sis hl, de
-; EZ80-NEXT:    call nc, _external
+; EZ80-NEXT:    bit 7, h
+; EZ80-NEXT:    call z, _external
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   icmp sge i16 %0, 0
@@ -1495,13 +1443,11 @@ define void @icmp.sge.i16.64(i16) {
 ; EZ80-NEXT:    ld ix, 0
 ; EZ80-NEXT:    add ix, sp
 ; EZ80-NEXT:    ld hl, (ix + 6)
-; EZ80-NEXT:    ld.sis de, -32768
-; EZ80-NEXT:    add.sis hl, de
-; EZ80-NEXT:    ld.sis de, -32704
+; EZ80-NEXT:    ld.sis de, 64
 ; EZ80-NEXT:    ; kill: def $hl killed $hl killed $uhl
-; EZ80-NEXT:    or a, a
 ; EZ80-NEXT:    sbc.sis hl, de
-; EZ80-NEXT:    call nc, _external
+; EZ80-NEXT:    call pe, __setflag
+; EZ80-NEXT:    call p, _external
 ; EZ80-NEXT:    pop ix
 ; EZ80-NEXT:    ret
   icmp sge i16 %0, 64
