@@ -82,7 +82,10 @@ define i16 @mul16_speed_5(i16 %x) {
 }
 
 ; ADL-LABEL: _mul16_size_7:
-; ADL: call __smulu
+; ADL-NOT: call __smulu
+; ADL: add
+; ADL-NOT: call __smulu
+; ADL: ret
 ; SHORT-LABEL: _mul16_size_7:
 ; SHORT-NOT: call __smulu
 ; SHORT: add
@@ -109,7 +112,10 @@ define i16 @mul16_speed_7(i16 %x) {
 }
 
 ; ADL-LABEL: _mul16_size_9:
-; ADL: call __smulu
+; ADL-NOT: call __smulu
+; ADL: add
+; ADL-NOT: call __smulu
+; ADL: ret
 ; SHORT-LABEL: _mul16_size_9:
 ; SHORT-NOT: call __smulu
 ; SHORT: add
@@ -132,6 +138,15 @@ define i16 @mul16_size_9(i16 %x) minsize optsize {
 ; SHORT: ret
 define i16 @mul16_speed_9(i16 %x) {
   %r = mul i16 9, %x
+  ret i16 %r
+}
+
+; ADL-LABEL: _mul16_size_65:
+; ADL: call __smulu
+; SHORT-LABEL: _mul16_size_65:
+; SHORT: call __smulu
+define i16 @mul16_size_65(i16 %x) minsize optsize {
+  %r = mul i16 %x, 65
   ret i16 %r
 }
 

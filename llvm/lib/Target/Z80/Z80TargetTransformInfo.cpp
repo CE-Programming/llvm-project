@@ -136,24 +136,42 @@ InstructionCost Z80TTIImpl::getArithmeticInstrCost(
       // and four internal cycles). MLT itself needs no short-mode prefix.
       return cost(4, 5, Kind);
     }
-    if (z80UseConstantMultiply() && C && !C->getValue().isNegative()) {
+    if (Bits != 8 && z80UseConstantMultiply() && C && !C->getValue().isNegative()) {
       const APInt &V = C->getValue();
       if (V.isZero() || V.isOne())
         return cost(V.isZero() ? 1 + Bits / 8 : 0,
                     V.isZero() ? 1 + Bits / 8 : 0, Kind);
+
       unsigned Doubles = V.getActiveBits() - 1;
       unsigned Adds = V.popcount() - 1;
-      unsigned Bytes = (Doubles + Adds) * (1 + Prefix) + (Adds ? 2 : 0);
       unsigned CallBytes = ST->is24Bit() ? 8 : 6;
-      if (Bytes <= (F.hasOptSize() ? CallBytes : 2 * CallBytes)) {
-        // PUSH/POP preserves the original value when addition needs it.
-        // Lowering keeps its conservative prefix budget; once selected,
-        // native ADL arithmetic can remove those prefixes from the sequence.
-        Bytes = (Doubles + Adds) * (1 + NativePrefix) + (Adds ? 2 : 0);
-        unsigned Units =
-            (Doubles + Adds) * (1 + NativePrefix) +
-            (Adds ? 2 + divideCeil(3 * (ST->is24Bit() ? 3 : 2), 2) : 0);
-        return cost(Bytes, Units, Kind);
+      unsigned Budget = F.hasOptSize() ? CallBytes : 2 * CallBytes;
+      // PUSH/POP preserves the original value when addition or subtraction needs it.
+      unsigned CopyUnits = 2 + divideCeil(3 * (ST->is24Bit() ? 3 : 2), 2);
+      unsigned HornerBytes = (Doubles + Adds) * (1 + NativePrefix) + (Adds ? 2 : 0);
+
+      if (V.isMask()) {
+        unsigned K = V.getActiveBits();
+        bool ByteShift = Bits == 16 && K == 8;
+        if (ByteShift || (K >= 2 && K <= 6)) {
+          unsigned SubBytes = 3 + NativePrefix; // OR A + SBC HL,rr
+          unsigned SubUnits = SubBytes;
+          if (ByteShift) {
+            SubBytes += 3; // LD L,0 + LD H,r (leaves Src intact)
+            SubUnits += 3;
+          } else {
+            SubBytes += 2 + K * (1 + NativePrefix); // save Src + K doublings
+            SubUnits += CopyUnits + K * (1 + NativePrefix);
+          }
+
+          if (SubBytes <= Budget && SubBytes <= HornerBytes)
+            return cost(SubBytes, SubUnits, Kind);
+        }
+      }
+
+      if (HornerBytes <= Budget) {
+        unsigned Units = (Doubles + Adds) * (1 + NativePrefix) + (Adds ? CopyUnits : 0);
+        return cost(HornerBytes, Units, Kind);
       }
     }
     return helperCost(Kind, C != nullptr);

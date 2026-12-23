@@ -2299,32 +2299,73 @@ Z80LegalizerInfo::legalizeMultiply(LegalizerHelper &Helper, MachineInstr &MI,
       // wrapping arithmetic valid for both signed and unsigned multiplication.
       unsigned Doubles = C.isZero() ? 0 : C.getActiveBits() - 1;
       unsigned Adds = C.isZero() ? 0 : C.popcount() - 1;
-      unsigned Prefix = Subtarget.is24Bit() && Ty == LLT::scalar(16);
+      bool NarrowInADL = Subtarget.is24Bit() && Ty == LLT::scalar(16);
+      bool Widen = NarrowInADL && z80UseNativeWordArithmetic();
+      unsigned Prefix = NarrowInADL && !Widen;
       unsigned CopyBytes = Adds ? 2 : 0;
       unsigned EstimatedBytes = (Doubles + Adds) * (1 + Prefix) + CopyBytes;
+
       // A constant load plus a multiply call is six bytes in native short
       // mode, eight in ADL mode. Estimate size builds against that budget; speed
       // builds can spend up to twice as many bytes to avoid the runtime loop.
       unsigned CallBytes = Subtarget.is24Bit() ? 8 : 6;
       const auto &MF = Builder.getMF();
-      bool OptSize = MF.getFunction().hasOptSize() ||
-                     MF.getTarget().getOptLevel() == CodeGenOptLevel::None;
+      bool OptSize = MF.getFunction().hasOptSize() || MF.getTarget().getOptLevel() == CodeGenOptLevel::None;
       unsigned Budget = OptSize ? CallBytes : 2 * CallBytes;
+
+      // For 2^k - 1, compare (x << k) - x against Horner when the shift is inline.
+      if (C.isMask()) {
+        unsigned K = C.getActiveBits();
+        bool ByteShift = Ty == LLT::scalar(16) && K == 8;
+        if (ByteShift || (K >= 2 && K <= 6)) {
+          unsigned SubBytes = 3 + Prefix; // OR A + SBC HL,rr
+          if (ByteShift)
+            SubBytes += 3; // LD L,0 + LD H,r (leaves Src intact)
+          else
+            SubBytes += 2 + K * (1 + Prefix); // save Src + K doublings
+
+          if (SubBytes <= Budget && SubBytes <= EstimatedBytes) {
+            LLT WorkTy = (!ByteShift && Widen) ? LLT::scalar(24) : Ty;
+            Register Base = WorkTy != Ty ? Builder.buildAnyExt(WorkTy, Src).getReg(0) : Src;
+            auto Amt = Builder.buildConstant(LLT::scalar(8), K);
+            auto Shift = Builder.buildShl(WorkTy, Base, Amt);
+
+            if (WorkTy != Ty)
+              Builder.buildTrunc(Dst, Builder.buildSub(WorkTy, Shift, Base));
+            else
+              Builder.buildSub(Dst, Shift, Base);
+
+            MI.eraseFromParent();
+            return LegalizerHelper::Legalized;
+          }
+        }
+      }
+
       if (EstimatedBytes <= Budget) {
-        Register Result = Src;
-        if (C.isZero())
-          Result = Builder.buildConstant(Ty, 0).getReg(0);
-        else {
+        if (C.isZero()) {
+          Builder.buildConstant(Dst, 0);
+        } else if (Doubles == 0) {
+          Builder.buildCopy(Dst, Src);
+        } else {
+          LLT WorkTy = Widen ? LLT::scalar(24) : Ty;
+          Register Base = Widen ? Builder.buildAnyExt(WorkTy, Src).getReg(0) : Src;
+          Register Result = Base;
           auto One = Builder.buildConstant(LLT::scalar(8), 1);
+
           for (int Bit = static_cast<int>(Doubles) - 1; Bit >= 0; --Bit) {
             // G_SHL selects ADD HL,HL directly. A generic self-add goes
             // through the distinct operand classes and can insert copies.
-            Result = Builder.buildShl(Ty, Result, One).getReg(0);
+            Result = Builder.buildShl(WorkTy, Result, One).getReg(0);
             if (C[Bit])
-              Result = Builder.buildAdd(Ty, Result, Src).getReg(0);
+              Result = Builder.buildAdd(WorkTy, Result, Base).getReg(0);
           }
+
+          if (Widen)
+            Builder.buildTrunc(Dst, Result);
+          else
+            Builder.buildCopy(Dst, Result);
         }
-        Builder.buildCopy(Dst, Result);
+
         MI.eraseFromParent();
         return LegalizerHelper::Legalized;
       }

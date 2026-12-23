@@ -170,6 +170,46 @@ define i16 @ascii_digit_rev(i16 %x) optsize {
   ret i16 %r
 }
 
+; CHECK-LABEL: _mul15:
+; CHECK-NOT: ld c, e
+; CHECK-NOT: sbc
+; CHECK-COUNT-6: add hl,
+; CHECK: ret
+define i16 @mul15(i16 %x) {
+  %r = mul i16 %x, 15
+  ret i16 %r
+}
+
+; CHECK-LABEL: _mul31:
+; CHECK-COUNT-5: add hl, hl
+; CHECK: sbc hl,
+; CHECK: ret
+define i16 @mul31(i16 %x) {
+  %r = mul i16 %x, 31
+  ret i16 %r
+}
+
+; CHECK-LABEL: _mul63_24:
+; CHECK-COUNT-6: add hl, hl
+; CHECK: sbc hl,
+; CHECK: ret
+define i24 @mul63_24(i24 %x) {
+  %r = mul i24 %x, 63
+  ret i24 %r
+}
+
+; CHECK-LABEL: _mul255_size:
+; CHECK-NOT: call __smulu
+; CHECK-NOT: push
+; CHECK: ld l, 0
+; CHECK: ld h,
+; CHECK: sbc hl,
+; CHECK: ret
+define i16 @mul255_size(i16 %x) optsize {
+  %r = mul i16 %x, 255
+  ret i16 %r
+}
+
 ; CHECK-LABEL: _high_signed:
 ; CHECK-NOT: call __sshrs
 ; CHECK: sbc.sis hl, hl
