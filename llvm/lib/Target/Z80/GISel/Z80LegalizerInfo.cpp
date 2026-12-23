@@ -1359,6 +1359,105 @@ Z80LegalizerInfo::legalizeFunnelShift(LegalizerHelper &Helper,
   return LegalizerHelper::Legalized;
 }
 
+// Within either sign of binary32, unsigned encodings increase with magnitude
+// from zero through infinity, followed by NaNs. Comparisons against a finite
+// constant therefore need at most two unsigned interval tests.
+static bool lowerConstantFCmp(MachineIRBuilder &B, MachineInstr &MI, bool Is24Bit) {
+  auto &MRI = *B.getMRI();
+  Register Dst = MI.getOperand(0).getReg();
+  auto Pred = CmpInst::Predicate(MI.getOperand(1).getPredicate());
+  Register X = MI.getOperand(2).getReg();
+  Register Y = MI.getOperand(3).getReg();
+
+  auto C = getAnyConstantVRegValWithLookThrough(Y, MRI);
+  if (!C) {
+    C = getAnyConstantVRegValWithLookThrough(X, MRI);
+    if (!C)
+      return false;
+    X = Y;
+    Pred = CmpInst::getSwappedPredicate(Pred);
+  }
+
+  constexpr uint32_t Sign = 0x80000000, Inf = 0x7f800000;
+  uint32_t Bits = C->Value.getZExtValue();
+  uint32_t Mag = Bits & ~Sign;
+  if (Mag >= Inf)
+    return false;
+
+  bool Invert = CmpInst::isUnordered(Pred);
+  if (Invert)
+    Pred = CmpInst::getInversePredicate(Pred);
+
+  LLT Ty = LLT::scalar(32), Byte = LLT::scalar(8), Bool = LLT::scalar(1);
+  auto MaskHighByte = [&](Register Val, unsigned Opc, uint8_t Imm) {
+    auto Hi = B.buildExtract(Byte, Val, 24);
+    auto NewHi = B.buildInstr(Opc, {Byte}, {Hi, B.buildConstant(Byte, Imm)});
+    return B.buildInsert(Ty, Val, NewHi, 24).getReg(0);
+  };
+
+  auto InRange = [&](DstOp Out, Register Val, uint32_t First, uint32_t Last, bool Negate) {
+    if (First == Last)
+      return B.buildICmp(Negate ? CmpInst::ICMP_NE : CmpInst::ICMP_EQ, Out, Val, B.buildConstant(Ty, First));
+
+    uint32_t Bound = Last - First + 1;
+    Register Offset = Val;
+    if (First == Sign || (Is24Bit && First == Sign + 1)) {
+      Offset = MaskHighByte(Val, TargetOpcode::G_XOR, 0x80);
+      First -= Sign;
+    }
+    if (First)
+      Offset = B.buildSub(Ty, Offset, B.buildConstant(Ty, First)).getReg(0);
+
+    return B.buildICmp(Negate ? CmpInst::ICMP_UGE : CmpInst::ICMP_ULT, Out, Offset, B.buildConstant(Ty, Bound));
+  };
+
+  if (Pred == CmpInst::FCMP_OEQ) {
+    Register LHS = Mag == 0 ? MaskHighByte(X, TargetOpcode::G_AND, 0x7f) : X;
+    uint32_t Target = Mag == 0 ? 0 : Bits;
+    InRange(Dst, LHS, Target, Target, Invert);
+    MI.eraseFromParent();
+    return true;
+  }
+
+  if (Pred == CmpInst::FCMP_ONE) {
+    Register Abs = MaskHighByte(X, TargetOpcode::G_AND, 0x7f);
+    if (Mag == 0) {
+      InRange(Dst, Abs, 1, Inf, Invert);
+    } else {
+      auto Ord = InRange(Bool, Abs, 0, Inf, Invert);
+      auto Neq = InRange(Bool, X, Bits, Bits, !Invert);
+      B.buildInstr(Invert ? TargetOpcode::G_OR : TargetOpcode::G_AND, {Dst}, {Ord, Neq});
+    }
+    MI.eraseFromParent();
+    return true;
+  }
+
+  bool Less = Pred == CmpInst::FCMP_OLT || Pred == CmpInst::FCMP_OLE;
+  if (!Less && Pred != CmpInst::FCMP_OGT && Pred != CmpInst::FCMP_OGE)
+    return false;
+
+  bool Strict = Pred == CmpInst::FCMP_OLT || Pred == CmpInst::FCMP_OGT;
+  uint32_t Base = Less ? Sign : 0;
+
+  // A strict comparison stops before either zero. An inclusive comparison
+  // extends through the zero on the opposite side, regardless of C's sign.
+  if (Mag == 0)
+    Bits = Strict ? Base : (Base ^ Sign);
+
+  if ((Bits & Sign) == Base) {
+    InRange(Dst, X, Bits + Strict, Base + Inf, Invert);
+  } else {
+    // Crossing zero includes the entire requested side plus the small
+    // magnitudes on the constant's side, including its signed zero.
+    auto Side = InRange(Bool, X, Base, Base + Inf, Invert);
+    auto Other = InRange(Bool, X, Base ^ Sign, Bits - Strict, Invert);
+    B.buildInstr(Invert ? TargetOpcode::G_AND : TargetOpcode::G_OR, {Dst}, {Side, Other});
+  }
+
+  MI.eraseFromParent();
+  return true;
+}
+
 LegalizerHelper::LegalizeResult
 Z80LegalizerInfo::legalizeCompare(LegalizerHelper &Helper, MachineInstr &MI,
                                   LostDebugLocObserver &LocObserver) const {
@@ -1372,6 +1471,11 @@ Z80LegalizerInfo::legalizeCompare(LegalizerHelper &Helper, MachineInstr &MI,
   unsigned OpSize = OpTy.getSizeInBits();
   assert(MRI.getType(DstReg) == LLT::scalar(1) && !OpTy.isVector() &&
          MRI.getType(RHSReg) == OpTy && "Unexpected type");
+
+  if (MI.getOpcode() == G_FCMP && OpSize == 32 &&
+      !(MI.getFlag(MachineInstr::FmNoNans) && MI.getFlag(MachineInstr::FmNsz)) &&
+      lowerConstantFCmp(MIRBuilder, MI, Subtarget.is24Bit()))
+    return LegalizerHelper::Legalized;
 
   // The legacy comparison helpers do not encode unordered results. Classify
   // operands by their bits before interpreting the helper's numerical flags.
