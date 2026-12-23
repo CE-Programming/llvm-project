@@ -263,13 +263,13 @@ Z80LegalizerInfo::Z80LegalizerInfo(const Z80Subtarget &STI,
                (Subtarget.has24BitEZ80Ops() && Q.Types[0] == s24);
       })
       .libcallFor(LegalLibcallScalars)
-      .widenScalarToNextPow2(0, 8)
       .minScalar(0, s8)
       .minScalar(0, s16)
       .minScalarIf(pred24Bit, 0, s24)
       .minScalar(0, s32)
       .minScalarIf(pred24Bit, 0, s48)
       .minScalar(0, s64)
+      .widenScalarToNextPow2(0, 8)
       .maxScalar(0, s32);
 
   getActionDefinitionsBuilder({G_SDIV, G_SREM})
@@ -292,13 +292,13 @@ Z80LegalizerInfo::Z80LegalizerInfo(const Z80Subtarget &STI,
   getActionDefinitionsBuilder({G_SHL, G_LSHR, G_ASHR})
       .customForCartesianProduct(LegalLibcallScalars, {s8})
       .clampScalar(1, s8, s8)
-      .widenScalarToNextPow2(0, 8)
       .minScalar(0, s8)
       .minScalar(0, s16)
       .minScalarIf(pred24Bit, 0, s24)
       .minScalar(0, s32)
       .minScalarIf(pred24Bit, 0, s48)
       .minScalar(0, s64)
+      .widenScalarToNextPow2(0, 8)
       .maxScalar(0, s64);
 
   getActionDefinitionsBuilder(
@@ -377,7 +377,7 @@ Z80LegalizerInfo::Z80LegalizerInfo(const Z80Subtarget &STI,
       .legalForCartesianProduct(LegalTypes, {p[0]})
       .legalForCartesianProduct(LegalTypesOther, {p[1]})
       .legalForCartesianProduct({s8}, {p[2], p[3], p[4]})
-      .minScalar(0, s8)
+      .widenScalarToNextMultipleOf(0, 8)
       .maxScalarIf(IsSpecificType(1, p[0]), 0, sMax)
       .maxScalarIf(IsSpecificType(1, p[1]), 0, sOther)
       .maxScalar(0, s8);
@@ -1182,6 +1182,26 @@ Z80LegalizerInfo::legalizeShift(LegalizerHelper &Helper, MachineInstr &MI,
     if ((Opc == G_ASHR || Opc == G_LSHR) && Ty == LLT::scalar(16) &&
         Amt->Value == 1)
       return LegalizerHelper::AlreadyLegal;
+
+    // The result depends only on the high byte.
+    if (Ty == LLT::scalar(16) &&
+        ((Opc == G_ASHR && Amt->Value == 8) ||
+         (Opc == G_LSHR && Amt->Value.ugt(8) &&
+          Amt->Value.ule(Subtarget.has24BitEZ80Ops() ? 15 : 10)))) {
+      MachineIRBuilder &B = Helper.MIRBuilder;
+      LLT Byte = LLT::scalar(8);
+      auto Hi = B.buildExtract(Byte, MI.getOperand(1).getReg(), 8);
+
+      if (Opc == G_ASHR)
+        B.buildSExt(DstReg, Hi);
+      else {
+        auto Shift = B.buildConstant(Byte, Amt->Value.getZExtValue() - 8);
+        B.buildZExt(DstReg, B.buildLShr(Byte, Hi, Shift));
+      }
+
+      MI.eraseFromParent();
+      return LegalizerHelper::Legalized;
+    }
     // for i24 right shift by 1, prefer the dedicated one bit helpers
     // for shifts >= 2 we intentionally keep using the generic __ishrs/__ishru
     // libcalls, which are faster overall on this target/runtime

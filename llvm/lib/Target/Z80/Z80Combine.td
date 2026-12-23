@@ -118,6 +118,12 @@ def z80_extending_loads : GICombineRule<
     Helper.applyCombineExtendingLoads(*${root}, ${matchinfo});
   }])>;
 
+def z80_word_shift : GICombineRule<
+  (defs root:$root, build_fn_matchinfo:$matchinfo),
+  (match (wip_match_opcode G_TRUNC):$root,
+         [{ return matchWordShift(*${root}, MRI, STI, *VT, ${matchinfo}); }]),
+  (apply [{ Helper.applyBuildFn(*${root}, ${matchinfo}); }])>;
+
 def z80_mul_by_3 : GICombineRule<
   (defs root:$dst),
   (match (G_MUL $dst, $x, 3),
@@ -129,8 +135,8 @@ def Z80PreLegalizerCombiner
     : GICombiner<"Z80PreLegalizerCombinerImpl", [
         and_ext, and_or_disjoint_mask, cast_combines, combine_ext_or_trunc,
         combine_identity, masked_xor_compare,
-        z80_narrow_zext_lshr, z80_narrow_masked_rshr, combine_trunc_shift,
-        constant_fold, z80_const_combines,
+        z80_narrow_zext_lshr, z80_narrow_masked_rshr, z80_word_shift,
+        combine_trunc_shift, constant_fold, z80_const_combines,
         z80_div_rem_to_divrem,
         flip_cmp_cond,
         flip_setcc_cond, form_bitfield_extract, funnel_shift,

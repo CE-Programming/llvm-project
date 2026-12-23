@@ -124,6 +124,62 @@ static void applyMaskedXorCompare(MachineInstr &MI, MachineIRBuilder &Builder,
   MI.eraseFromParent();
 }
 
+static bool matchWordShift(MachineInstr &MI, MachineRegisterInfo &MRI, const Z80Subtarget &STI,
+                           GISelValueTracking &VT, std::function<void(MachineIRBuilder &)> &MatchInfo) {
+  Register Dst = MI.getOperand(0).getReg();
+  LLT Ty = MRI.getType(Dst);
+  if (Ty != LLT::scalar(16))
+    return false;
+
+  Register Wide = MI.getOperand(1).getReg();
+  if (!MRI.hasOneNonDBGUse(Wide))
+    return false;
+
+  LLT WideTy = MRI.getType(Wide);
+  if (!WideTy.isScalar() || WideTy.getSizeInBits() <= 16)
+    return false;
+
+  unsigned Opc = MRI.getVRegDef(Wide)->getOpcode();
+  Register X, Amt;
+
+  // Undo integer promotion only when the shift is defined at word width
+  // and the extension supplies the same fill bits as the narrow shift.
+  if ((mi_match(Wide, MRI, m_GLShr(m_GZExt(m_Reg(X)), m_Reg(Amt))) ||
+       mi_match(Wide, MRI, m_GAShr(m_GSExt(m_Reg(X)), m_Reg(Amt)))) &&
+      MRI.getType(X) == Ty && VT.getKnownBits(Amt).getMaxValue().ult(16)) {
+    MatchInfo = [=, &MI](MachineIRBuilder &B) {
+      B.setInstrAndDebugLoc(MI);
+      B.buildInstr(Opc, {Dst}, {X, Amt});
+    };
+    return true;
+  }
+
+  if (mi_match(Wide, MRI, m_GShl(m_Reg(X), m_Reg(Amt))) &&
+      VT.getKnownBits(Amt).getMaxValue().ult(16)) {
+    MatchInfo = [=, &MI](MachineIRBuilder &B) {
+      B.setInstrAndDebugLoc(MI);
+      B.buildShl(Dst, B.buildTrunc(Ty, X), Amt);
+    };
+    return true;
+  }
+
+  // When only a word of a right-shifted odd-width value is needed, the upper
+  // bits introduced by widening to 24 bits cannot reach the result.
+  if (STI.has24BitEZ80Ops() && WideTy.getSizeInBits() < 24 &&
+      (mi_match(Wide, MRI, m_GLShr(m_Reg(X), m_Reg(Amt))) ||
+       mi_match(Wide, MRI, m_GAShr(m_Reg(X), m_Reg(Amt)))) &&
+      VT.getKnownBits(Amt).getMaxValue().ule(WideTy.getSizeInBits() - 16)) {
+    MatchInfo = [=, &MI](MachineIRBuilder &B) {
+      B.setInstrAndDebugLoc(MI);
+      LLT Native = LLT::scalar(24);
+      B.buildTrunc(Dst, B.buildLShr(Native, B.buildAnyExt(Native, X), Amt));
+    };
+    return true;
+  }
+
+  return false;
+}
+
 static bool isInlineByteLShr(int64_t Shift, const Z80Subtarget &STI) {
   return Shift > 0 && Shift < 8 && (Shift <= 2 || STI.has24BitEZ80Ops());
 }

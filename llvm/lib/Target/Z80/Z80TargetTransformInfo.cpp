@@ -176,6 +176,20 @@ InstructionCost Z80TTIImpl::getArithmeticInstrCost(
       unsigned Bytes = std::min(Shift, 8 - Shift) + 2;
       return cost(Bytes, Bytes, Kind);
     }
+
+    if (C && Bits == 16) {
+      if (Opcode == Instruction::AShr && C->equalsInt(8))
+        return cost(6 + Prefix, 6 + Prefix, Kind);
+
+      if (Opcode == Instruction::LShr && C->getValue().ugt(8) &&
+          C->getValue().ule(ST->has24BitEZ80Ops() ? 15 : 10)) {
+        // Extract the high byte, shift it, then zero-extend the result.
+        unsigned Shift = C->getZExtValue() - 8;
+        unsigned Bytes = Shift <= 2 ? 2 * Shift + 3 : std::min(Shift, 8 - Shift) + 6;
+        return cost(Bytes, Bytes, Kind);
+      }
+    }
+
     if (C && C->equalsInt(8) && Bits == 16 && Opcode != Instruction::AShr)
       return cost(3, 3, Kind);
     if (C && C->isOne() && Bits == 16 && Opcode != Instruction::Shl)
