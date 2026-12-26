@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runs-on: [ubuntu-22.04, ubuntu-latest, macos-15-intel, macos-15, windows-latest]
+        runs-on: [ubuntu-22.04, ubuntu-22.04-arm, ubuntu-latest, macos-15-intel, macos-15, windows-latest]
         build-type: [Release]
     runs-on: ${{matrix.runs-on}}
     steps:
@@ -40,7 +40,10 @@ jobs:
 
       - name: Uninstall Unused Packages (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get remove azure-cli libgl1-mesa-dri ^google-chrome.*$ ^dotnet-sdk-[0-9.]+$ firefox
+        run: >
+          dpkg-query -W -f='${Package}\n'
+          | grep -E '^(azure-cli|libgl1-mesa-dri|google-chrome.*|dotnet-sdk-[0-9.]+|firefox)$'
+          | xargs -r sudo apt-get remove
 
       - name: Prepare Build Environment (Linux/macOS)
         if: runner.os != 'Windows'
@@ -180,7 +183,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runs-on: [ubuntu-22.04, ubuntu-latest, macos-15-intel, macos-15, windows-latest]
+        runs-on: [ubuntu-22.04, ubuntu-22.04-arm, ubuntu-latest, macos-15-intel, macos-15, windows-latest]
         build-type: [Release]
     runs-on: ${{matrix.runs-on}}
     steps:
@@ -208,7 +211,10 @@ jobs:
 
       - name: Uninstall Unused Packages (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get remove azure-cli libgl1-mesa-dri ^google-chrome.*$ ^dotnet-sdk-[0-9.]+$ firefox
+        run: >
+          dpkg-query -W -f='${Package}\n'
+          | grep -E '^(azure-cli|libgl1-mesa-dri|google-chrome.*|dotnet-sdk-[0-9.]+|firefox)$'
+          | xargs -r sudo apt-get remove
 
       - name: Prepare Build Environment (Linux/macOS)
         if: runner.os != 'Windows'
@@ -312,13 +318,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runs-on: [ubuntu-22.04, ubuntu-latest, macos-15-intel, macos-15]
+        runs-on: [ubuntu-22.04, ubuntu-22.04-arm, ubuntu-latest, macos-15-intel, macos-15]
         build-type: [Release]
     runs-on: ${{matrix.runs-on}}
     steps:
       - name: Uninstall Unused Packages (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get remove azure-cli libgl1-mesa-dri ^google-chrome.*$ ^dotnet-sdk-[0-9.]+$ firefox
+        run: >
+          dpkg-query -W -f='${Package}\n'
+          | grep -E '^(azure-cli|libgl1-mesa-dri|google-chrome.*|dotnet-sdk-[0-9.]+|firefox)$'
+          | xargs -r sudo apt-get remove
 
       - name: Checkout Project
         uses: actions/checkout@v7
@@ -369,6 +378,22 @@ jobs:
         run: |
           chmod +x ez80-clang ez80-link
           zip ez80-clang-link_ubuntu_nightly.zip ez80-clang ez80-link
+          rm ez80-clang ez80-link
+
+      - name: Download Ubuntu 22.04 (ARM) ez80-clang
+        uses: actions/download-artifact@v8
+        with:
+          name: ez80-clang-ubuntu-22.04-armRelease
+          path: ${{github.workspace}}
+      - name: Download Ubuntu 22.04 (ARM) ez80-link
+        uses: actions/download-artifact@v8
+        with:
+          name: ez80-link-ubuntu-22.04-armRelease
+          path: ${{github.workspace}}
+      - name: Package Ubuntu (ARM) Artifacts
+        run: |
+          chmod +x ez80-clang ez80-link
+          zip ez80-clang-link_ubuntu-arm_nightly.zip ez80-clang ez80-link
           rm ez80-clang ez80-link
 
       - name: Download macOS 15 ez80-clang
@@ -426,6 +451,7 @@ jobs:
           token: ${{secrets.GITHUB_TOKEN}}
           files: |
             ez80-clang-link_ubuntu_nightly.zip
+            ez80-clang-link_ubuntu-arm_nightly.zip
             ez80-clang-link_macOS_intel_nightly.zip
             ez80-clang-link_macOS_arm_nightly.zip
             ez80-clang-link_windows_nightly.zip
