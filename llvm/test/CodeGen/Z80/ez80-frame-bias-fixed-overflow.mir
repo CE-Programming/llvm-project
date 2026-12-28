@@ -1,0 +1,59 @@
+# NOTE: Do not autogenerate
+# RUN: llc -mtriple=ez80 -start-before=prologepilog -O2 -verify-machineinstrs -o - %s | FileCheck %s
+#
+# Auto frame pointer bias allows up to 8 fixed-object references to overflow
+# signed 8-bit IX displacements in order to bring out-of-range locals into
+# range, and rejects biases that would overflow more than 8 fixed references.
+--- |
+  define i8 @allow_8_fixed_overflows() nounwind { ret i8 0 }
+  define i8 @reject_9_fixed_overflows() nounwind { ret i8 0 }
+...
+---
+name: allow_8_fixed_overflows
+# CHECK-LABEL: _allow_8_fixed_overflows:
+# CHECK: lea iy, iy - 65
+# CHECK: ld a, (iy - 128)
+# CHECK: ret
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 70, size: 1, alignment: 1, isImmutable: true }
+stack:
+  - { id: 0, size: 190, alignment: 1 }
+body: |
+  bb.0:
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    $a = LD8ro %stack.0, 0
+    RET24 implicit $a, implicit-def $spl, implicit $spl
+...
+---
+name: reject_9_fixed_overflows
+# CHECK-LABEL: _reject_9_fixed_overflows:
+# CHECK-NOT: lea iy, iy -
+# CHECK: ld c, (iy + 73)
+# CHECK: ret
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 70, size: 1, alignment: 1, isImmutable: true }
+stack:
+  - { id: 0, size: 190, alignment: 1 }
+body: |
+  bb.0:
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    dead $c = LD8ro %fixed-stack.0, 0
+    $a = LD8ro %stack.0, 0
+    RET24 implicit $a, implicit-def $spl, implicit $spl
+...

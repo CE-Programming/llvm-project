@@ -1,64 +1,32 @@
 ; NOTE: Do not autogenerate
-; RUN: llc -mtriple=ez80 -O2 -enable-machine-outliner=never -z80-frame-bias-policy=fixed -z80-frame-bias=36 -o - %s | FileCheck %s --check-prefix=B36
-; RUN: llc -mtriple=ez80 -O2 -enable-machine-outliner=never -z80-frame-bias-policy=fixed -z80-frame-bias=-37 -o - %s | FileCheck %s --check-prefix=NEG
-; RUN: llc -mtriple=ez80 -O2 -enable-machine-outliner=never -z80-frame-bias-policy=fixed -z80-frame-bias=300 -o - %s | FileCheck %s --check-prefix=LARGE
-; RUN: llc -mtriple=ez80 -O2 -enable-machine-outliner=never -z80-frame-bias-policy=fixed -z80-frame-bias=-300 -o - %s | FileCheck %s --check-prefix=LARGENEG
-; RUN: llc -mtriple=ez80 -O2 -enable-machine-outliner=never -z80-frame-bias-policy=off -o - %s | FileCheck %s --check-prefix=ZERO
-; RUN: llc -mtriple=ez80 -O0 -enable-machine-outliner=never -z80-frame-bias-policy=fixed -z80-frame-bias=36 -o - %s | FileCheck %s --check-prefix=O0
-; RUN: llc -mtriple=ez80 -O2 -enable-machine-outliner=never -z80-frame-bias-policy=fixed -z80-frame-bias=36 -stop-after=prologepilog -verify-machineinstrs -o /dev/null %s
-; RUN: llc -mtriple=ez80 -O2 -enable-machine-outliner=never -z80-frame-bias-policy=fixed -z80-frame-bias=300 -stop-after=prologepilog -verify-machineinstrs -o - %s | FileCheck %s --check-prefix=MIRPOS
-; RUN: llc -mtriple=ez80 -O2 -enable-machine-outliner=never -z80-frame-bias-policy=fixed -z80-frame-bias=-300 -stop-after=prologepilog -verify-machineinstrs -o - %s | FileCheck %s --check-prefix=MIRNEG
+; RUN: llc -mtriple=ez80 -O2 -enable-machine-outliner=never -o - %s | FileCheck %s --check-prefixes=ALL,EZ80
+; RUN: llc -mtriple=ez80 -O0 -enable-machine-outliner=never -o - %s | FileCheck %s --check-prefixes=ALL,O0
+; RUN: llc -mtriple=z80 -O2 -enable-machine-outliner=never -o - %s | FileCheck %s --check-prefixes=ALL,Z80
+; RUN: llc -mtriple=ez80 -O2 -enable-machine-outliner=never -stop-after=prologepilog -verify-machineinstrs -o /dev/null %s
+; RUN: llc -mtriple=ez80 -O0 -enable-machine-outliner=never -stop-after=prologepilog -verify-machineinstrs -o /dev/null %s
 ;
 ; A variable-sized allocation makes the current SP unrelated to the fixed
-; frame size. Recover the original frame base, including positive/negative
+; frame size. Recover the original frame base, including any auto-selected
 ; bias, without pushing temporaries onto that unknown stack. The word return
 ; stays in HL, so use a separate index scratch at its epilogue. An empty
-; fixed frame still requires restoration. Very large bias must use legal
-; index-register LEA chains. Verify through frame insertion because the
-; existing post-RA OR expansion has a separate implicit-A verifier issue.
+; fixed frame still requires restoration. Verify through frame insertion
+; because the existing post-RA OR expansion has a separate implicit-A
+; verifier issue.
 
-; B36-LABEL: _dynamic_word:
-; B36: lea ix, ix - 36
-; B36: lea iy, ix + 36
-; B36-NEXT: ld sp, iy
-; B36-NEXT: pop ix
-; B36-NEXT: ret
-; NEG-LABEL: _dynamic_word:
-; NEG: lea ix, ix + 37
-; NEG: lea iy, ix - 37
-; NEG-NEXT: ld sp, iy
-; NEG-NEXT: pop ix
-; NEG-NEXT: ret
-; LARGE-LABEL: _dynamic_word:
-; LARGE: lea iy, ix + 46
-; LARGE-NEXT: ld sp, iy
-; LARGE-NEXT: pop ix
-; LARGE-NEXT: ret
-; LARGENEG-LABEL: _dynamic_word:
-; LARGENEG: lea iy, ix - 44
-; LARGENEG-NEXT: ld sp, iy
-; LARGENEG-NEXT: pop ix
-; LARGENEG-NEXT: ret
-; ZERO-LABEL: _dynamic_word:
-; ZERO: ld sp, ix
-; ZERO-NEXT: pop ix
-; ZERO-NEXT: ret
-; O0-LABEL: _dynamic_word:
-; O0: lea [[RESTORE:[a-z]+]], ix + 36
+; ALL-LABEL: _dynamic_word:
+; EZ80: lea ix, ix - [[BIAS:[0-9]+]]
+; EZ80: lea iy, ix + [[BIAS]]
+; EZ80-NEXT: ld sp, iy
+; EZ80-NEXT: pop ix
+; EZ80-NEXT: ret
+; O0: lea ix, ix - [[BIAS:[0-9]+]]
+; O0: lea [[RESTORE:[a-z]+]], ix + [[BIAS]]
 ; O0-NEXT: ld sp, [[RESTORE]]
 ; O0-NEXT: pop ix
 ; O0-NEXT: ret
-
-; MIRPOS-LABEL: name: dynamic_word
-; MIRPOS: $uix = frame-destroy LEA24ro $uix, 127
-; MIRPOS-NEXT: $uix = frame-destroy LEA24ro $uix, 127
-; MIRPOS-NEXT: $uiy = frame-destroy LEA24ro $uix, 46
-; MIRPOS-NEXT: frame-destroy LD24sa killed $uiy
-; MIRNEG-LABEL: name: dynamic_word
-; MIRNEG: $uix = frame-destroy LEA24ro $uix, -128
-; MIRNEG-NEXT: $uix = frame-destroy LEA24ro $uix, -128
-; MIRNEG-NEXT: $uiy = frame-destroy LEA24ro $uix, -44
-; MIRNEG-NEXT: frame-destroy LD24sa killed $uiy
+; Z80: ld sp, ix
+; Z80-NEXT: pop ix
+; Z80-NEXT: ret
 
 define i24 @dynamic_word(i24 %n, i24 %salt, ptr %out) minsize optsize nounwind {
   %fixed = alloca [160 x i8], align 1
@@ -90,48 +58,20 @@ define i24 @dynamic_word(i24 %n, i24 %salt, ptr %out) minsize optsize nounwind {
   ret i24 %result
 }
 
-; B36-LABEL: _dynamic_byte:
-; B36: lea ix, ix - 36
-; B36: lea hl, ix + 36
-; B36-NEXT: ld sp, hl
-; B36-NEXT: pop ix
-; B36-NEXT: ret
-; NEG-LABEL: _dynamic_byte:
-; NEG: lea ix, ix + 37
-; NEG: lea hl, ix - 37
-; NEG-NEXT: ld sp, hl
-; NEG-NEXT: pop ix
-; NEG-NEXT: ret
-; LARGE-LABEL: _dynamic_byte:
-; LARGE: lea hl, ix + 46
-; LARGE-NEXT: ld sp, hl
-; LARGE-NEXT: pop ix
-; LARGE-NEXT: ret
-; LARGENEG-LABEL: _dynamic_byte:
-; LARGENEG: lea hl, ix - 44
-; LARGENEG-NEXT: ld sp, hl
-; LARGENEG-NEXT: pop ix
-; LARGENEG-NEXT: ret
-; ZERO-LABEL: _dynamic_byte:
-; ZERO: ld sp, ix
-; ZERO-NEXT: pop ix
-; ZERO-NEXT: ret
-; O0-LABEL: _dynamic_byte:
-; O0: lea [[RESTORE:[a-z]+]], ix + 36
+; ALL-LABEL: _dynamic_byte:
+; EZ80: lea ix, ix - [[BIAS:[0-9]+]]
+; EZ80: lea hl, ix + [[BIAS]]
+; EZ80-NEXT: ld sp, hl
+; EZ80-NEXT: pop ix
+; EZ80-NEXT: ret
+; O0: lea ix, ix - [[BIAS:[0-9]+]]
+; O0: lea [[RESTORE:[a-z]+]], ix + [[BIAS]]
 ; O0-NEXT: ld sp, [[RESTORE]]
 ; O0-NEXT: pop ix
 ; O0-NEXT: ret
-
-; MIRPOS-LABEL: name: dynamic_byte
-; MIRPOS: $uix = frame-destroy LEA24ro $uix, 127
-; MIRPOS-NEXT: $uix = frame-destroy LEA24ro $uix, 127
-; MIRPOS-NEXT: $uhl = frame-destroy LEA24ro $uix, 46
-; MIRPOS-NEXT: frame-destroy LD24sa killed $uhl
-; MIRNEG-LABEL: name: dynamic_byte
-; MIRNEG: $uix = frame-destroy LEA24ro $uix, -128
-; MIRNEG-NEXT: $uix = frame-destroy LEA24ro $uix, -128
-; MIRNEG-NEXT: $uhl = frame-destroy LEA24ro $uix, -44
-; MIRNEG-NEXT: frame-destroy LD24sa killed $uhl
+; Z80: ld sp, ix
+; Z80-NEXT: pop ix
+; Z80-NEXT: ret
 
 define i8 @dynamic_byte(i24 %n, i8 %salt, ptr %out) minsize optsize nounwind {
   %fixed = alloca [192 x i8], align 1
@@ -154,48 +94,11 @@ define i8 @dynamic_byte(i24 %n, i8 %salt, ptr %out) minsize optsize nounwind {
   ret i8 %result
 }
 
-; B36-LABEL: _dynamic_only:
-; B36: lea ix, ix - 36
-; B36: lea iy, ix + 36
-; B36-NEXT: ld sp, iy
-; B36-NEXT: pop ix
-; B36-NEXT: ret
-; NEG-LABEL: _dynamic_only:
-; NEG: lea ix, ix + 37
-; NEG: lea iy, ix - 37
-; NEG-NEXT: ld sp, iy
-; NEG-NEXT: pop ix
-; NEG-NEXT: ret
-; LARGE-LABEL: _dynamic_only:
-; LARGE: lea iy, ix + 46
-; LARGE-NEXT: ld sp, iy
-; LARGE-NEXT: pop ix
-; LARGE-NEXT: ret
-; LARGENEG-LABEL: _dynamic_only:
-; LARGENEG: lea iy, ix - 44
-; LARGENEG-NEXT: ld sp, iy
-; LARGENEG-NEXT: pop ix
-; LARGENEG-NEXT: ret
-; ZERO-LABEL: _dynamic_only:
-; ZERO: ld sp, ix
-; ZERO-NEXT: pop ix
-; ZERO-NEXT: ret
-; O0-LABEL: _dynamic_only:
-; O0: lea [[RESTORE:[a-z]+]], ix + 36
-; O0-NEXT: ld sp, [[RESTORE]]
-; O0-NEXT: pop ix
-; O0-NEXT: ret
-
-; MIRPOS-LABEL: name: dynamic_only
-; MIRPOS: $uix = frame-destroy LEA24ro $uix, 127
-; MIRPOS-NEXT: $uix = frame-destroy LEA24ro $uix, 127
-; MIRPOS-NEXT: $uiy = frame-destroy LEA24ro $uix, 46
-; MIRPOS-NEXT: frame-destroy LD24sa killed $uiy
-; MIRNEG-LABEL: name: dynamic_only
-; MIRNEG: $uix = frame-destroy LEA24ro $uix, -128
-; MIRNEG-NEXT: $uix = frame-destroy LEA24ro $uix, -128
-; MIRNEG-NEXT: $uiy = frame-destroy LEA24ro $uix, -44
-; MIRNEG-NEXT: frame-destroy LD24sa killed $uiy
+; ALL-LABEL: _dynamic_only:
+; ALL-NOT: lea ix, ix -
+; ALL: ld sp, ix
+; ALL-NEXT: pop ix
+; ALL-NEXT: ret
 
 define i24 @dynamic_only(i24 %n) minsize optsize nounwind {
   %vla = alloca i8, i24 %n, align 1
@@ -211,45 +114,20 @@ define i24 @dynamic_only(i24 %n) minsize optsize nounwind {
 declare ptr @llvm.stacksave.p0()
 declare void @llvm.stackrestore.p0(ptr)
 
-; B36-LABEL: _menu_scope:
-; B36: lea iy, ix + 36
-; B36-NEXT: ld sp, iy
-; B36-NEXT: pop ix
-; B36-NEXT: ret
-; NEG-LABEL: _menu_scope:
-; NEG: lea iy, ix - 37
-; NEG-NEXT: ld sp, iy
-; NEG-NEXT: pop ix
-; NEG-NEXT: ret
-; LARGE-LABEL: _menu_scope:
-; LARGE: lea iy, ix + 46
-; LARGE-NEXT: ld sp, iy
-; LARGE-NEXT: pop ix
-; LARGE-NEXT: ret
-; LARGENEG-LABEL: _menu_scope:
-; LARGENEG: lea iy, ix - 44
-; LARGENEG-NEXT: ld sp, iy
-; LARGENEG-NEXT: pop ix
-; LARGENEG-NEXT: ret
-; ZERO-LABEL: _menu_scope:
-; ZERO: ld sp, ix
-; ZERO-NEXT: pop ix
-; ZERO-NEXT: ret
-; O0-LABEL: _menu_scope:
-; O0: lea [[RESTORE:[a-z]+]], ix + 36
+; ALL-LABEL: _menu_scope:
+; EZ80: lea ix, ix - [[BIAS:[0-9]+]]
+; EZ80: lea iy, ix + [[BIAS]]
+; EZ80-NEXT: ld sp, iy
+; EZ80-NEXT: pop ix
+; EZ80-NEXT: ret
+; O0: lea ix, ix - [[BIAS:[0-9]+]]
+; O0: lea [[RESTORE:[a-z]+]], ix + [[BIAS]]
 ; O0-NEXT: ld sp, [[RESTORE]]
 ; O0-NEXT: pop ix
 ; O0-NEXT: ret
-; MIRPOS-LABEL: name: menu_scope
-; MIRPOS: $uix = frame-destroy LEA24ro $uix, 127
-; MIRPOS-NEXT: $uix = frame-destroy LEA24ro $uix, 127
-; MIRPOS-NEXT: $uiy = frame-destroy LEA24ro $uix, 46
-; MIRPOS-NEXT: frame-destroy LD24sa killed $uiy
-; MIRNEG-LABEL: name: menu_scope
-; MIRNEG: $uix = frame-destroy LEA24ro $uix, -128
-; MIRNEG-NEXT: $uix = frame-destroy LEA24ro $uix, -128
-; MIRNEG-NEXT: $uiy = frame-destroy LEA24ro $uix, -44
-; MIRNEG-NEXT: frame-destroy LD24sa killed $uiy
+; Z80: ld sp, ix
+; Z80-NEXT: pop ix
+; Z80-NEXT: ret
 
 define i24 @menu_scope(i24 %n, i24 %salt, ptr %out) minsize optsize nounwind {
   %fixed = alloca [160 x i8], align 1

@@ -24,50 +24,22 @@
 #include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/MC/MCDwarf.h"
 #include "llvm/MC/MCAsmInfo.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Target/TargetMachine.h"
 #include <algorithm>
 #include <cstdlib>
-#include <limits>
 using namespace llvm;
 
 #define DEBUG_TYPE "z80-frame-lowering"
 
 namespace {
-enum class FramePointerBiasPolicy : uint8_t { Off, Fixed, Auto };
+constexpr int MaxFramePointerBias = 127;
+constexpr unsigned MaxFixedOverflow = 8;
 
-cl::opt<FramePointerBiasPolicy> Z80FramePointerBiasPolicy(
-    "z80-frame-bias-policy", cl::Hidden, cl::init(FramePointerBiasPolicy::Auto),
-    cl::desc("Per-function frame pointer bias policy for Z80"),
-    cl::values(clEnumValN(FramePointerBiasPolicy::Off, "off",
-                          "Disable frame pointer bias"),
-               clEnumValN(FramePointerBiasPolicy::Fixed, "fixed",
-                          "Use a fixed global frame pointer bias"),
-               clEnumValN(FramePointerBiasPolicy::Auto, "auto",
-                          "Choose a per-function bias subject to fixed-object "
-                          "overflow cap")));
-
-cl::opt<int> Z80FramePointerBiasValue(
-    "z80-frame-bias", cl::Hidden, cl::init(0),
-    cl::desc("Fixed Z80 frame pointer bias in bytes (policy=fixed)"));
-
-cl::opt<int> Z80FramePointerBiasAutoMin(
-    "z80-frame-bias-auto-min", cl::Hidden, cl::init(0),
-    cl::desc("Minimum bias considered by auto frame bias policy"));
-
-cl::opt<int> Z80FramePointerBiasAutoMax(
-    "z80-frame-bias-auto-max", cl::Hidden, cl::init(127),
-    cl::desc("Maximum bias considered by auto frame bias policy"));
-
-cl::opt<unsigned> Z80FramePointerBiasAutoMaxFixedOverflow(
-    "z80-frame-bias-auto-max-fixed-overflow", cl::Hidden, cl::init(0),
-    cl::desc("Maximum out-of-range fixed-object references allowed in auto "
-             "frame bias policy"));
-
-struct FrameBiasCost {
-  uint64_t LocalBadRefs = 0;
-  uint64_t FixedBadRefs = 0;
+struct FrameRef {
+  int64_t Offset;
+  bool IsFixed;
+  bool IsSplit;
 };
 
 static bool isSplitFrameOp(unsigned Opc) {
@@ -82,13 +54,6 @@ static bool isSplitFrameOp(unsigned Opc) {
   }
 }
 
-static bool isFrameOffsetReferenceLegal(const MachineInstr &MI,
-                                        int64_t Offset) {
-  if (!isInt<8>(Offset))
-    return false;
-  return !isSplitFrameOp(MI.getOpcode()) || isInt<8>(Offset + 1);
-}
-
 static int64_t getFrameObjectBaseOffset(const MachineFunction &MF, int FI,
                                         unsigned SlotSize) {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -98,48 +63,12 @@ static int64_t getFrameObjectBaseOffset(const MachineFunction &MF, int FI,
   return Offset;
 }
 
-static FrameBiasCost evaluateFrameBias(const MachineFunction &MF,
-                                       unsigned SlotSize, int64_t Bias) {
-  const MachineFrameInfo &MFI = MF.getFrameInfo();
-  FrameBiasCost Cost;
-  for (const MachineBasicBlock &MBB : MF) {
-    for (const MachineInstr &MI : MBB) {
-      if (MI.isDebugInstr())
-        continue;
-
-      int FI = std::numeric_limits<int>::max();
-      int64_t InstrOffset = 0;
-      for (unsigned OpIdx = 0, E = MI.getNumOperands(); OpIdx != E; ++OpIdx) {
-        const MachineOperand &MO = MI.getOperand(OpIdx);
-        if (!MO.isFI())
-          continue;
-        FI = MO.getIndex();
-        if (OpIdx + 1 < E && MI.getOperand(OpIdx + 1).isImm())
-          InstrOffset = MI.getOperand(OpIdx + 1).getImm();
-        break;
-      }
-      if (FI == std::numeric_limits<int>::max() || MFI.isDeadObjectIndex(FI))
-        continue;
-
-      int64_t BaseOffset = getFrameObjectBaseOffset(MF, FI, SlotSize);
-      int64_t NewOffset = BaseOffset + InstrOffset + Bias;
-      if (isFrameOffsetReferenceLegal(MI, NewOffset))
-        continue;
-      if (FI < 0)
-        ++Cost.FixedBadRefs;
-      else
-        ++Cost.LocalBadRefs;
-    }
-  }
-  return Cost;
-}
-
 static int64_t selectFramePointerBias(const MachineFunction &MF,
                                       unsigned SlotSize) {
-  if (!MF.getSubtarget().getFrameLowering()->hasFP(MF))
+  if (!MF.getSubtarget().getFrameLowering()->hasFP(MF) ||
+      !MF.getSubtarget<Z80Subtarget>().hasEZ80Ops())
     return 0;
-  if (!MF.getSubtarget<Z80Subtarget>().hasEZ80Ops())
-    return 0;
+
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   if (MF.getTarget().Options.DisableFramePointerElim(MF) ||
       MFI.isFrameAddressTaken())
@@ -151,45 +80,73 @@ static int64_t selectFramePointerBias(const MachineFunction &MF,
     return 0;
   }
 
-  switch (Z80FramePointerBiasPolicy) {
-  case FramePointerBiasPolicy::Off:
-    return 0;
-  case FramePointerBiasPolicy::Fixed:
-    return Z80FramePointerBiasValue;
-  case FramePointerBiasPolicy::Auto:
-    break;
+  SmallVector<FrameRef, 32> Refs;
+  for (const MachineBasicBlock &MBB : MF) {
+    for (const MachineInstr &MI : MBB) {
+      if (MI.isDebugInstr())
+        continue;
+
+      for (unsigned OpIdx = 0, E = MI.getNumOperands(); OpIdx != E; ++OpIdx) {
+        const MachineOperand &MO = MI.getOperand(OpIdx);
+        if (!MO.isFI())
+          continue;
+
+        int FI = MO.getIndex();
+        if (!MFI.isDeadObjectIndex(FI)) {
+          int64_t InstrOffset = 0;
+          if (OpIdx + 1 < E && MI.getOperand(OpIdx + 1).isImm())
+            InstrOffset = MI.getOperand(OpIdx + 1).getImm();
+
+          Refs.push_back({getFrameObjectBaseOffset(MF, FI, SlotSize) + InstrOffset,
+                          FI < 0, isSplitFrameOp(MI.getOpcode())});
+        }
+        break;
+      }
+    }
   }
 
-  int MinBias = Z80FramePointerBiasAutoMin;
-  int MaxBias = Z80FramePointerBiasAutoMax;
-  if (MinBias > MaxBias)
-    std::swap(MinBias, MaxBias);
+  auto evaluateBias = [&](int Bias) {
+    unsigned LocalBad = 0;
+    unsigned FixedBad = 0;
+    for (const FrameRef &Ref : Refs) {
+      int64_t Off = Ref.Offset + Bias;
+      if (isInt<8>(Off) && (!Ref.IsSplit || isInt<8>(Off + 1)))
+        continue;
 
-  FrameBiasCost BestCost = evaluateFrameBias(MF, SlotSize, 0);
-  int64_t BestBias = 0;
-  bool FoundFeasible =
-      BestCost.FixedBadRefs <= Z80FramePointerBiasAutoMaxFixedOverflow;
+      if (Ref.IsFixed)
+        ++FixedBad;
+      else
+        ++LocalBad;
+    }
+    return std::pair{LocalBad, FixedBad};
+  };
 
-  for (int Bias = MinBias; Bias <= MaxBias; ++Bias) {
-    FrameBiasCost Cost = evaluateFrameBias(MF, SlotSize, Bias);
-    if (Cost.FixedBadRefs > Z80FramePointerBiasAutoMaxFixedOverflow)
-      continue;
+  auto [BestLocalBad, BestFixedBad] = evaluateBias(0);
+  int BestBias = 0;
+  bool FoundFeasible = BestFixedBad <= MaxFixedOverflow;
 
-    if (!FoundFeasible || Cost.LocalBadRefs < BestCost.LocalBadRefs ||
-        (Cost.LocalBadRefs == BestCost.LocalBadRefs &&
-         (Cost.FixedBadRefs < BestCost.FixedBadRefs ||
-          (Cost.FixedBadRefs == BestCost.FixedBadRefs &&
-           (std::abs(Bias) < std::abs(BestBias) ||
-            (std::abs(Bias) == std::abs(BestBias) && Bias < BestBias)))))) {
-      BestCost = Cost;
-      BestBias = Bias;
-      FoundFeasible = true;
+  if (BestLocalBad != 0 || BestFixedBad != 0) {
+    for (int Bias = 1; Bias <= MaxFramePointerBias; ++Bias) {
+      auto [LocalBad, FixedBad] = evaluateBias(Bias);
+      if (FixedBad > MaxFixedOverflow)
+        continue;
+
+      bool Better = LocalBad < BestLocalBad ||
+                    (LocalBad == BestLocalBad && FixedBad < BestFixedBad);
+      if (!FoundFeasible || Better) {
+        BestLocalBad = LocalBad;
+        BestFixedBad = FixedBad;
+        BestBias = Bias;
+        FoundFeasible = true;
+        if (BestLocalBad == 0 && BestFixedBad == 0)
+          break;
+      }
     }
   }
 
   LLVM_DEBUG(dbgs() << "Z80FrameBias: " << MF.getName() << " chose bias="
-                    << BestBias << " local_bad=" << BestCost.LocalBadRefs
-                    << " fixed_bad=" << BestCost.FixedBadRefs << "\n");
+                    << BestBias << " local_bad=" << BestLocalBad
+                    << " fixed_bad=" << BestFixedBad << "\n");
   return FoundFeasible ? BestBias : 0;
 }
 } // namespace
@@ -371,32 +328,16 @@ void Z80FrameLowering::BuildStackAdjustment(
     // Just store FP to SP
     ResultReg = FrameReg;
     break;
-  case SAM_Medium: {
-    // Unknown-SP restoration may require a bias outside one LEA's range.
-    // Compute the address without changing SP or writing stack memory; using
-    // PUSH/POP here could overwrite the saved frame pointer/return address.
-    int64_t Remaining = int64_t(Offset) - FPOffset;
-    while (!isInt<8>(Remaining)) {
-      assert(UnknownOffset && "known-SP medium adjustment must fit one LEA");
-      // LEA's base must be IX/IY; the scratch register may instead be HL.
-      // It is safe to move the saved frame base here: the epilogue restores
-      // its original caller value immediately after setting SP.
-      int64_t Step = std::clamp<int64_t>(Remaining, -128, 127);
-      BuildMI(MBB, MBBI, DL, TII.get(Is24Bit ? Z80::LEA24ro : Z80::LEA16ro),
-              FrameReg)
-          .addReg(FrameReg)
-          .addImm(Step)
-          .setMIFlag(Flag);
-      Remaining -= Step;
-    }
+  case SAM_Medium:
+    assert(isInt<8>(Offset - FPOffset) &&
+           "medium stack adjustment must fit in one LEA");
     BuildMI(MBB, MBBI, DL, TII.get(Is24Bit ? Z80::LEA24ro : Z80::LEA16ro),
             ScratchReg)
         .addReg(FrameReg)
-        .addImm(Remaining)
+        .addImm(Offset - FPOffset)
         .setMIFlag(Flag);
     ResultReg = ScratchReg;
     break;
-  }
   case SAM_Large:
     BuildMI(MBB, MBBI, DL, TII.get(Is24Bit ? Z80::LD24ri : Z80::LD16ri),
             ScratchReg)
@@ -459,20 +400,16 @@ void Z80FrameLowering::emitPrologue(MachineFunction &MF,
             nullptr, TRI->getDwarfRegNum(Is24Bit ? Z80::UIX : Z80::IX, true))));
   }
 
-  auto emitFrameRegAdjust = [&](Register FrameReg, int64_t Adj) {
-    if (!Adj)
+  auto emitFrameRegAdjust = [&](Register FrameReg) {
+    if (!FrameBias)
       return;
-    assert(STI.hasEZ80Ops() && "frame pointer bias requires eZ80 ops");
-    while (Adj) {
-      int64_t Step =
-          Adj < 0 ? std::max<int64_t>(Adj, -128) : std::min<int64_t>(Adj, 127);
-      BuildMI(MBB, MBBI, DL, TII.get(Is24Bit ? Z80::LEA24ro : Z80::LEA16ro),
-              FrameReg)
-          .addReg(FrameReg)
-          .addImm(Step)
-          .setMIFlag(MachineInstr::FrameSetup);
-      Adj -= Step;
-    }
+    assert(STI.hasEZ80Ops() && isInt<8>(-FrameBias) &&
+           "frame pointer bias requires eZ80 ops and signed 8-bit range");
+    BuildMI(MBB, MBBI, DL, TII.get(Is24Bit ? Z80::LEA24ro : Z80::LEA16ro),
+            FrameReg)
+        .addReg(FrameReg)
+        .addImm(-FrameBias)
+        .setMIFlag(MachineInstr::FrameSetup);
   };
 
   // skip callee-saved saves
@@ -509,7 +446,7 @@ void Z80FrameLowering::emitPrologue(MachineFunction &MF,
                 nullptr, TRI->getDwarfRegNum(FrameReg, true),
                 -2 * int64_t(SlotSize))));
       }
-      emitFrameRegAdjust(FrameReg, -FrameBias);
+      emitFrameRegAdjust(FrameReg);
     } else {
       if (isFPSaved(MF)) {
         BuildMI(MBB, MBBI, DL, TII.get(Is24Bit ? Z80::PUSH24r : Z80::PUSH16r))
@@ -549,7 +486,7 @@ void Z80FrameLowering::emitPrologue(MachineFunction &MF,
   BuildStackAdjustment(MF, MBB, MBBI, DL, ScratchReg, StackSize, FPOffset,
                        MachineInstr::FrameSetup);
   if (hasFP(MF))
-    emitFrameRegAdjust(TRI->getFrameRegister(MF), -FrameBias);
+    emitFrameRegAdjust(TRI->getFrameRegister(MF));
 }
 
 void Z80FrameLowering::emitEpilogue(MachineFunction &MF,
@@ -619,9 +556,7 @@ void Z80FrameLowering::emitEpilogue(MachineFunction &MF,
   // FrameReg is biased in prologue by -FrameBias. To restore SP from FrameReg
   // we therefore need +FrameBias, which corresponds to FPOffset=StackSize-Bias
   // in BuildStackAdjustment's medium path (SP = FP + (Offset - FPOffset)).
-  int64_t RestoreFromFP = int64_t(StackSize) - FrameBias;
-  assert((!HasFP || isInt<32>(RestoreFromFP)) &&
-         "frame pointer bias too large");
+  int RestoreFromFP = StackSize - int(FrameBias);
   auto NextBlock = std::next(MBB.getIterator());
   bool RememberState = MF.needsFrameMoves() && NextBlock != MF.end();
   if (RememberState)
@@ -639,7 +574,7 @@ void Z80FrameLowering::emitEpilogue(MachineFunction &MF,
   if (StackSize || MFI.hasVarSizedObjects()) {
     assert(ScratchReg && "Could not allocate a scratch register!");
     BuildStackAdjustment(MF, MBB, MBBI, DL, ScratchReg, StackSize,
-                         HasFP ? int(RestoreFromFP) : -1,
+                         HasFP ? RestoreFromFP : -1,
                          MachineInstr::FrameDestroy, MFI.hasVarSizedObjects());
   }
   if (MF.needsFrameMoves())
