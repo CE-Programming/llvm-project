@@ -61,6 +61,9 @@ public:
   eliminateCallFramePseudoInstr(MachineFunction &MF, MachineBasicBlock &MBB,
                                 MachineBasicBlock::iterator MI) const override;
 
+  void orderFrameObjects(const MachineFunction &MF,
+                         SmallVectorImpl<int> &Objects) const override;
+
   bool hasFPImpl(const MachineFunction &MF) const override;
   bool isFPSaved(const MachineFunction &MF) const;
   bool hasReservedCallFrame(const MachineFunction &MF) const override;

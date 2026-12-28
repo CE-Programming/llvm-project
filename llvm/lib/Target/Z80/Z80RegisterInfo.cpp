@@ -16,6 +16,8 @@
 #include "Z80FrameLowering.h"
 #include "Z80MachineFunctionInfo.h"
 #include "Z80Subtarget.h"
+#include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/Sequence.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
@@ -24,6 +26,7 @@
 #include "llvm/CodeGen/VirtRegMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/Support/Debug.h"
+#include "llvm/Target/TargetMachine.h"
 using namespace llvm;
 
 #define DEBUG_TYPE "z80reginfo"
@@ -255,8 +258,44 @@ shouldCoalesce(MachineInstr *MI,
 
 bool Z80RegisterInfo::requiresVirtualBaseRegisters(
     const MachineFunction &MF) const {
-  return true;
+  if (!Is24Bit || !MF.getTarget().Options.StackSymbolOrdering ||
+      MF.getTarget().getOptLevel() == CodeGenOptLevel::None)
+    return true;
+
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  auto IsLargeLocal = [&](int FI) {
+    return FI >= 0 && !MFI.isDeadObjectIndex(FI) && MFI.getObjectSize(FI) > 128;
+  };
+  if (llvm::none_of(seq(0, MFI.getObjectIndexEnd()), IsLargeLocal))
+    return true;
+
+  // A pair of nearby memory accesses in one block can share an index
+  // register. Do not count pushing an address as accessing the array.
+  // Without such reuse, leave the locals movable until spills are known.
+  for (const MachineBasicBlock &MBB : MF) {
+    int LastFI = -1;
+    int64_t LastOffset = 0;
+    for (const MachineInstr &MI : MBB) {
+      if (!MI.mayLoadOrStore() || MI.getOpcode() == Z80::PEA24o)
+        continue;
+      for (const MachineOperand &MO : MI.explicit_uses()) {
+        if (!MO.isFI() || !IsLargeLocal(MO.getIndex()))
+          continue;
+        unsigned Op = MI.getOperandNo(&MO);
+        if (Op + 1 >= MI.getNumOperands() || !MI.getOperand(Op + 1).isImm())
+          continue;
+        int64_t Offset = getFrameIndexInstrOffset(&MI, Op);
+        if (LastFI == MO.getIndex() && isInt<8>(Offset - LastOffset))
+          return true;
+        LastFI = MO.getIndex();
+        LastOffset = Offset;
+        break;
+      }
+    }
+  }
+  return false;
 }
+
 int64_t Z80RegisterInfo::getFrameIndexInstrOffset(const MachineInstr *MI,
                                                   int FIOperandNum) const {
   return MI->getOperand(FIOperandNum + 1).getImm();

@@ -213,6 +213,19 @@ StackOffset Z80FrameLowering::getFrameIndexReference(
   return StackOffset::getFixed(Offset);
 }
 
+void Z80FrameLowering::orderFrameObjects(const MachineFunction &MF,
+                                         SmallVectorImpl<int> &Objects) const {
+  if (!Is24Bit)
+    return;
+
+  // Keep small objects and register spills within the signed 8-bit
+  // displacement range of IX before allocating large local buffers.
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  std::stable_partition(Objects.begin(), Objects.end(), [&](int FI) {
+    return MFI.getObjectSize(FI) <= 128;
+  });
+}
+
 /// hasFP - Return true if the specified function should have a dedicated frame
 /// pointer register.  This is true if the function has variable sized allocas
 /// or if frame pointer elimination is disabled.
@@ -866,6 +879,14 @@ void Z80FrameLowering::processFunctionBeforeFrameFinalized(
   FuncInfo.resetFramePointerBias();
 
   MachineFrameInfo &MFI = MF.getFrameInfo();
+  // A virtual base for just one local has no relative offsets to other
+  // objects to preserve. Let PEI place spills before that local.
+  if (Is24Bit && MF.getTarget().Options.StackSymbolOrdering &&
+      MF.getTarget().getOptLevel() != CodeGenOptLevel::None &&
+      MFI.getUseLocalStackAllocationBlock() &&
+      MFI.getLocalFrameObjectCount() == 1 && MFI.getLocalFrameSize() > 128 &&
+      !MFI.hasStackProtectorIndex())
+    MFI.setUseLocalStackAllocationBlock(false);
   MFI.setMaxCallFrameSize(0); // call frames are not implemented yet
   if (FuncInfo.getHasIllegalLEA() ||
       MFI.estimateStackSize(MF) > 0x80 - 2) {
