@@ -31,11 +31,9 @@ define float @negf32(float %x) {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    ld iy, 0
 ; CHECK-NEXT:    add iy, sp
-; CHECK-NEXT:    ld bc, (iy + 3)
+; CHECK-NEXT:    ld hl, (iy + 3)
 ; CHECK-NEXT:    ld a, (iy + 6)
-; CHECK-NEXT:    call __fneg
-; CHECK-NEXT:    push bc
-; CHECK-NEXT:    pop hl
+; CHECK-NEXT:    xor a, 128
 ; CHECK-NEXT:    ld e, a
 ; CHECK-NEXT:    ret
   %result = fneg float %x

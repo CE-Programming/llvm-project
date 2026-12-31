@@ -2847,11 +2847,9 @@ define float @fneg.f32(float) {
 ; EZ80:       ; %bb.0:
 ; EZ80-NEXT:    ld iy, 0
 ; EZ80-NEXT:    add iy, sp
-; EZ80-NEXT:    ld bc, (iy + 3)
+; EZ80-NEXT:    ld hl, (iy + 3)
 ; EZ80-NEXT:    ld a, (iy + 6)
-; EZ80-NEXT:    call __fneg
-; EZ80-NEXT:    push bc
-; EZ80-NEXT:    pop hl
+; EZ80-NEXT:    xor a, 128
 ; EZ80-NEXT:    ld e, a
 ; EZ80-NEXT:    ret
   fneg float %0

@@ -318,7 +318,6 @@ Z80LegalizerInfo::Z80LegalizerInfo(const Z80Subtarget &STI,
                                G_FMAD,
                                G_FDIV,
                                G_FREM,
-                               G_FNEG,
                                G_FMODF,
                                G_FPOW,
                                G_FEXP,
@@ -343,6 +342,14 @@ Z80LegalizerInfo::Z80LegalizerInfo(const Z80Subtarget &STI,
                                G_FFLOOR,
                                G_FRINT,
                                G_FNEARBYINT})
+      .libcallFor({s32, s64});
+
+  // Generic FNEG lowering flips the sign bit, including for signed zero
+  // and NaNs. In ADL mode this needs only an XOR on the separate high byte.
+  getActionDefinitionsBuilder(G_FNEG)
+      .lowerIf([this, s32](const LegalityQuery &Q) {
+        return Subtarget.has24BitEZ80Ops() && Q.Types[0] == s32;
+      })
       .libcallFor({s32, s64});
 
   getActionDefinitionsBuilder(G_FABS).lowerFor({s32, s64});
