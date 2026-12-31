@@ -1540,6 +1540,14 @@ Z80LegalizerInfo::legalizeCompare(LegalizerHelper &Helper, MachineInstr &MI,
       auto Abs = MIRBuilder.buildAnd(OpTy, Value, ValueMask);
       auto IsZero = MIRBuilder.buildICmp(CmpInst::ICMP_EQ, LLT::scalar(1),
                                         Abs, Zero);
+      if (OpSize == 32 && Subtarget.has24BitEZ80Ops()) {
+        // Both zeros already have an all-zero low triple.
+        LLT ByteTy = LLT::scalar(8);
+        auto High = MIRBuilder.buildExtract(ByteTy, Value, 24);
+        auto Canonical = MIRBuilder.buildSelect(
+            ByteTy, IsZero, MIRBuilder.buildConstant(ByteTy, 0), High);
+        return MIRBuilder.buildInsert(OpTy, Value, Canonical, 24).getReg(0);
+      }
       return MIRBuilder.buildSelect(OpTy, IsZero, Zero, Value).getReg(0);
     };
     LHSReg = CanonicalizeZero(LHSReg);

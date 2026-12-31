@@ -88,25 +88,22 @@ define i1 @ordered64(double %a, double %b) {
 ; MIR: %[[RANY:[0-9]+]]:_(s8) = G_ANYEXT %[[RNAN]](s1)
 ; MIR: %[[RCLASS:[0-9]+]]:_(s8) = G_OR %{{[0-9]+}}, %[[RANY]]
 ; MIR: %[[UNORDERED:[0-9]+]]:_(s8) = G_OR %[[LCLASS]], %[[RCLASS]]
-; MIR: %[[ZEROLOW:[0-9]+]]:_(s24) = G_CONSTANT i24 0
-; MIR: %[[ZEROHIGH:[0-9]+]]:_(s8) = G_CONSTANT i8 0
 ; MIR: %[[LABSHIGH:[0-9]+]]:_(s8) = G_AND %[[LHIGH]], %[[MASKHIGH]]
 ; MIR: $uhl = COPY %[[LLOW]](s24)
 ; MIR: $e = COPY %[[LABSHIGH]](s8)
 ; MIR: CALL24 &_lcmpzero,
 ; MIR: %[[LISZERO:[0-9]+]]:r8(s1) = SetCC 1, implicit $f
-; MIR: %[[LCANONLOW:[0-9]+]]:_(s24) = G_SELECT %[[LISZERO]](s1), %[[ZEROLOW]], %[[LLOW]]
+; MIR: %[[ZEROHIGH:[0-9]+]]:_(s8) = G_CONSTANT i8 0
 ; MIR: %[[LCANONHIGH:[0-9]+]]:_(s8) = G_SELECT %[[LISZERO]](s1), %[[ZEROHIGH]], %[[LHIGH]]
 ; MIR: %[[RABSHIGH:[0-9]+]]:_(s8) = G_AND %[[RHIGH]], %[[MASKHIGH]]
 ; MIR: $uhl = COPY %[[RLOW]](s24)
 ; MIR: $e = COPY %[[RABSHIGH]](s8)
 ; MIR: CALL24 &_lcmpzero,
 ; MIR: %[[RISZERO:[0-9]+]]:r8(s1) = SetCC 1, implicit $f
-; MIR: %[[RCANONLOW:[0-9]+]]:_(s24) = G_SELECT %[[RISZERO]](s1), %[[ZEROLOW]], %[[RLOW]]
 ; MIR: %[[RCANONHIGH:[0-9]+]]:_(s8) = G_SELECT %[[RISZERO]](s1), %[[ZEROHIGH]], %[[RHIGH]]
-; MIR: $uhl = COPY %[[LCANONLOW]](s24)
+; MIR: $uhl = COPY %[[LLOW]](s24)
 ; MIR: $e = COPY %[[LCANONHIGH]](s8)
-; MIR: $ubc = COPY %[[RCANONLOW]](s24)
+; MIR: $ubc = COPY %[[RLOW]](s24)
 ; MIR: $a = COPY %[[RCANONHIGH]](s8)
 ; MIR: CALL24 &_fcmp,
 ; MIR: %[[NUMPRED:[0-9]+]]:r8(s1) = SetCC 7, implicit $f
