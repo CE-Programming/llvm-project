@@ -731,12 +731,12 @@ Z80LegalizerInfo::legalizeBitwise(LegalizerHelper &Helper, MachineInstr &MI,
   MachineRegisterInfo &MRI = *Helper.MIRBuilder.getMRI();
   Register DstReg = MI.getOperand(0).getReg();
   unsigned Size = MRI.getType(DstReg).getSizeInBits();
-  // The two low bytes are directly addressable even in ADL mode. Keep
-  // constant operations on those bytes instead of materializing a whole-word
-  // helper operand. INSERT preserves every untouched byte, including bit 23.
+  // The two low bytes of a word are directly addressable. In ADL mode
+  // i32 is split into a triple and a separate, addressable high byte.
   const unsigned Opc = MI.getOpcode();
-  if (EnableConstantBitwise && (Size == 16 || Size == 24) &&
-      (Size != 24 || Subtarget.is24Bit())) {
+  if (EnableConstantBitwise &&
+      (Size == 16 || (Size == 24 && Subtarget.is24Bit()) ||
+       (Size == 32 && Subtarget.has24BitEZ80Ops()))) {
     Register SrcReg = MI.getOperand(1).getReg();
     auto C = getIConstantVRegValWithLookThrough(MI.getOperand(2).getReg(), MRI);
     if (!C && Opc != G_PTRMASK) {
@@ -767,7 +767,7 @@ Z80LegalizerInfo::legalizeBitwise(LegalizerHelper &Helper, MachineInstr &MI,
         return Finish(B.buildLShr(Ty, Shifted, One).getReg(0));
       }
       // AND with a low-byte mask also proves all higher result bytes zero.
-      if (BitOpc == G_AND && Mask.getActiveBits() <= 8) {
+      if (Size != 32 && BitOpc == G_AND && Mask.getActiveBits() <= 8) {
         auto Low = B.buildTrunc(ByteTy, Value);
         auto Masked = B.buildAnd(ByteTy, Low,
                                 B.buildConstant(ByteTy, Mask.getZExtValue()));
@@ -776,15 +776,13 @@ Z80LegalizerInfo::legalizeBitwise(LegalizerHelper &Helper, MachineInstr &MI,
       // Changing one addressable byte costs at most two moves plus a byte
       // operation. Never extract the hidden upper byte via a stack spill.
       APInt Changed = BitOpc == G_AND ? ~Mask : Mask;
-      if (Changed.getActiveBits() <= 16) {
-        unsigned Offset = Changed.getActiveBits() <= 8 ? 0 : 8;
-        if ((Changed.lshr(Offset).getZExtValue() & ~uint64_t(255)) == 0 &&
-            (Offset == 0 || Changed.extractBits(8, 0).isZero())) {
-          auto Byte = B.buildExtract(ByteTy, Value, Offset);
-          auto K = B.buildConstant(ByteTy, Mask.extractBits(8, Offset));
-          auto Result = B.buildInstr(BitOpc, {ByteTy}, {Byte, K});
-          return Finish(B.buildInsert(Ty, Value, Result, Offset).getReg(0));
-        }
+      unsigned Offset = Size == 32 ? 24 : (Changed.getActiveBits() <= 8 ? 0 : 8);
+      if (Changed.countr_zero() >= Offset &&
+          Changed.getActiveBits() <= Offset + 8) {
+        auto Byte = B.buildExtract(ByteTy, Value, Offset);
+        auto K = B.buildConstant(ByteTy, Mask.extractBits(8, Offset));
+        auto Result = B.buildInstr(BitOpc, {ByteTy}, {Byte, K});
+        return Finish(B.buildInsert(Ty, Value, Result, Offset).getReg(0));
       }
       // Clearing the hidden upper byte is a native zero extension. Reuse
       // the word path so masks with only one changed low byte remain cheap.

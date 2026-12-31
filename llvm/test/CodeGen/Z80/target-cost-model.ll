@@ -163,3 +163,20 @@ define void @word_ops(i16 %x) {
   %top = lshr i16 %x, 13
   ret void
 }
+
+define void @high_masks(i32 %x) {
+; ADL-LABEL: function 'high_masks'
+; ADL: costs of 2 for: %clear = and i32
+; ADL: costs of 2 for: %set = or i32
+; ADL: costs of 4 for: %toggle = xor i32
+; ADL: costs of RThru:11 CodeSize:4 Lat:11 SizeLat:11 for: %mixed = and i32
+; LOWERING-OFF-LABEL: function 'high_masks'
+; LOWERING-OFF: costs of RThru:11 CodeSize:4 Lat:11 SizeLat:11 for: %clear = and i32
+; SHORT-LABEL: function 'high_masks'
+; SHORT: costs of RThru:8 CodeSize:3 Lat:8 SizeLat:8 for: %clear = and i32
+  %clear = and i32 %x, 2147483647
+  %set = or i32 16777216, %x
+  %toggle = xor i32 %x, -2147483648
+  %mixed = and i32 %x, 2147483646
+  ret void
+}

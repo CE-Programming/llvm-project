@@ -70,6 +70,31 @@ InstructionCost Z80TTIImpl::getArithmeticInstrCost(
     return BaseT::getArithmeticInstrCost(Opcode, Ty, Kind, Op1Info, Op2Info,
                                          Args, I);
   unsigned Bits = Ty->getIntegerBitWidth();
+  const ConstantInt *C =
+      Args.size() == 2 ? dyn_cast<ConstantInt>(Args[1]) : nullptr;
+  if (!C && Args.size() == 2 && Instruction::isCommutative(Opcode))
+    C = dyn_cast<ConstantInt>(Args[0]);
+
+  auto ByteMaskCost = [&](const APInt &Changed) {
+    // SET/RES preserves the complete register and avoids the accumulator.
+    // Other immediates may need two moves through A.
+    bool Bit = Opcode != Instruction::Xor && Changed.isPowerOf2() &&
+               z80UseByteImmediates();
+    unsigned Bytes = Bit ? 2 : (z80UseByteImmediates() ? 4 : 5);
+    return cost(Bytes, Bytes, Kind);
+  };
+
+  // In ADL mode an i32 lives in a triple and a separate high byte.
+  if (Bits == 32 && ST->has24BitEZ80Ops() && C && z80UseConstantBitwise() &&
+      (Opcode == Instruction::And || Opcode == Instruction::Or ||
+       Opcode == Instruction::Xor)) {
+    APInt Changed = Opcode == Instruction::And ? ~C->getValue() : C->getValue();
+    if (Changed.isZero())
+      return 0;
+    if (Changed.countr_zero() >= 24)
+      return ByteMaskCost(Changed);
+  }
+
   bool NativeWidth = Bits == 8 || Bits == 16 || (Bits == 24 && ST->is24Bit());
   if (!NativeWidth) {
     // These scalar operations map to software helpers. Do not inherit the
@@ -105,11 +130,6 @@ InstructionCost Z80TTIImpl::getArithmeticInstrCost(
   }
   unsigned Prefix = ST->is24Bit() && Bits == 16;
   unsigned NativePrefix = z80UseNativeWordArithmetic() ? 0 : Prefix;
-  const ConstantInt *C =
-      Args.size() == 2 ? dyn_cast<ConstantInt>(Args[1]) : nullptr;
-  if (!C && Args.size() == 2 && Instruction::isCommutative(Opcode))
-    C = dyn_cast<ConstantInt>(Args[0]);
-
   switch (Opcode) {
   case Instruction::Add:
   case Instruction::Sub: {
@@ -244,15 +264,8 @@ InstructionCost Z80TTIImpl::getArithmeticInstrCost(
       unsigned Offset = Changed.getActiveBits() <= 8 ? 0 : 8;
       if (Changed.getActiveBits() <= 16 &&
           (Changed.lshr(Offset).getZExtValue() & ~uint64_t(255)) == 0 &&
-          (!Offset || Changed.extractBits(8, 0).isZero())) {
-        // SET/RES preserves the complete register and avoids the accumulator.
-        // Other immediates may need two moves through A. Ignore coalesced
-        // moves for a single bit, include them in the ordinary byte estimate.
-        bool Bit = Opcode != Instruction::Xor && Changed.isPowerOf2() &&
-                   z80UseByteImmediates();
-        unsigned Bytes = Bit ? 2 : (z80UseByteImmediates() ? 4 : 5);
-        return cost(Bytes, Bytes, Kind);
-      }
+          (!Offset || Changed.extractBits(8, 0).isZero()))
+        return ByteMaskCost(Changed);
       if (Opcode == Instruction::And && Bits == 24 &&
           Mask.getActiveBits() <= 16) {
         if (Mask.isMask(16))

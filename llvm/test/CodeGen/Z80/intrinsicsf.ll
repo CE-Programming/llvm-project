@@ -2155,9 +2155,7 @@ define float @fabs.f32(float) {
 ; EZ80-NEXT:    add iy, sp
 ; EZ80-NEXT:    ld hl, (iy + 3)
 ; EZ80-NEXT:    ld e, (iy + 6)
-; EZ80-NEXT:    ld bc, -1
-; EZ80-NEXT:    ld a, 127
-; EZ80-NEXT:    call __land
+; EZ80-NEXT:    res 7, e
 ; EZ80-NEXT:    ret
   call float @llvm.fabs.f32(float %0)
   ret float %2

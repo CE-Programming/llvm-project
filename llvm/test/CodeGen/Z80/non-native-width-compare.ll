@@ -1,10 +1,10 @@
 ; NOTE: Do not autogenerate
-; RUN: llc -mtriple=z80 -O0 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,O0
-; RUN: llc -mtriple=z80 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,O2
-; RUN: llc -mtriple=ez80-code16 -O0 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,O0
-; RUN: llc -mtriple=ez80-code16 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,O2
-; RUN: llc -mtriple=ez80 -O0 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,O0
-; RUN: llc -mtriple=ez80 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,O2
+; RUN: llc -mtriple=z80 -O0 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,O0,PAIR
+; RUN: llc -mtriple=z80 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,O2,PAIR
+; RUN: llc -mtriple=ez80-code16 -O0 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,O0,PAIR
+; RUN: llc -mtriple=ez80-code16 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,O2,PAIR
+; RUN: llc -mtriple=ez80 -O0 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,O0,ADL
+; RUN: llc -mtriple=ez80 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,O2,ADL
 ; Mixed signed/unsigned overflow arithmetic needs one extra sign bit.
 ; Narrowing its addition into native limbs can leave a partial top limb.
 ; Check the widened helper width, signedness, and flag-to-boolean conversion,
@@ -31,7 +31,8 @@ define i1 @slt25(i24 %x, i24 %y) {
 }
 
 ; CHECK-LABEL: ult25:
-; CHECK: call __land
+; PAIR: call __land
+; ADL: and a, 1
 ; CHECK: call __lcmpu
 ; CHECK: ccf
 ; CHECK: sbc a, a

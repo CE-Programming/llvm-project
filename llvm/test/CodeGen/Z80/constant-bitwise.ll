@@ -87,3 +87,45 @@ define ptr @align_ptr(ptr %p) optsize {
  %a = call ptr @llvm.ptrmask.p0.i24(ptr %p, i24 -8)
  ret ptr %a
 }
+
+; The high byte of an i32 is separate from the low triple in ADL mode.
+; CHECK-LABEL: _clear32:
+; CHECK: res 7, e
+; CHECK-NOT: __land
+; CHECK: ret
+; OFF-LABEL: _clear32:
+; OFF: call __land
+define i32 @clear32(i32 %x) optsize {
+  %r = and i32 %x, 2147483647
+  ret i32 %r
+}
+
+; CHECK-LABEL: _set32:
+; CHECK: or a, 5
+; CHECK-NOT: __lor
+; CHECK: ret
+; OFF-LABEL: _set32:
+; OFF: call __lor
+define i32 @set32(i32 %x) optsize {
+  %r = or i32 83886080, %x
+  ret i32 %r
+}
+
+; CHECK-LABEL: _toggle32:
+; CHECK: xor a, 128
+; CHECK-NOT: __lxor
+; CHECK: ret
+; OFF-LABEL: _toggle32:
+; OFF: call __lxor
+define i32 @toggle32(i32 %x) optsize {
+  %r = xor i32 %x, -2147483648
+  ret i32 %r
+}
+
+; The mask straddles the triple and the high byte.
+; CHECK-LABEL: _cross32:
+; CHECK: call __lxor
+define i32 @cross32(i32 %x) optsize {
+  %r = xor i32 %x, 25165824
+  ret i32 %r
+}
