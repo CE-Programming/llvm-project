@@ -25,6 +25,11 @@ Z80TargetLowering::Z80TargetLowering(const Z80TargetMachine &TM,
                                      const Z80Subtarget &STI)
     : TargetLowering(TM, STI), Subtarget(STI) {
   bool Is24Bit = Subtarget.is24Bit();
+  // Switch lowering queries SHL legality before forming bit-test clusters.
+  // Variable i24 shifts use a runtime call on eZ80. Keep range comparisons
+  // instead of generating a shift and mask for character-class switches.
+  if (Is24Bit)
+    setOperationAction(ISD::SHL, MVT::i24, LibCall);
 
   setSchedulingPreference(Sched::RegPressure);
   setLibcallImpl(RTLIB::MULO_I64, RTLIB::impl___mulodi4);
