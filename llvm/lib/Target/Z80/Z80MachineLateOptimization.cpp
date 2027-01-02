@@ -1723,19 +1723,6 @@ bool Z80MachineLateOptimization::runOnMachineFunction(MachineFunction &MF) {
         }
         break;
       }
-      case Z80::LD24r0:
-      case Z80::LD24r_1:
-        if (DstReg != Z80::UHL || !(KnownFlagsMask & CarryFlag) ||
-            ((Opc == Z80::LD24r0) ^ !(KnownFlagsVal & CarryFlag)))
-          break;
-        LLVM_DEBUG(dbgs() << "Replacing: "; MIB->dump();
-                   dbgs() << "     With: ");
-        MIB->setDesc(TII.get(Z80::SBC24aa));
-        MIB->getOperand(0).setImplicit();
-        MIB->getOperand(1).setImplicit();
-        MIB.addReg(DstReg, RegState::Implicit | RegState::Undef);
-        MIB.addReg(Z80::F, RegState::Implicit | getKillRegState(reuse(Z80::F)));
-        break;
       case Z80::SLA8g:
         if (DstReg != Z80::A || !LiveUnits.available(MRI, Z80::F))
           break;
@@ -1935,7 +1922,24 @@ bool Z80MachineLateOptimization::runOnMachineFunction(MachineFunction &MF) {
           MIB->removeOperand(1);
           MIB.addReg(DstReg, getKillRegState(reuse(DstReg)));
           MIB->addImplicitDefUseOperands(MF);
+          Changed = true;
         }
+      }
+
+      // Try redundant and adjacent constants first. Once we form SBC HL,HL
+      // the destination is implicit and cannot be reused as a tied def.
+      unsigned LoadOpc = MIB->getOpcode();
+      if ((LoadOpc == Z80::LD24r0 || LoadOpc == Z80::LD24r_1) &&
+          DstReg == Z80::UHL && (KnownFlagsMask & CarryFlag) &&
+          (LoadOpc == Z80::LD24r_1) == bool(KnownFlagsVal & CarryFlag)) {
+        LLVM_DEBUG(dbgs() << "Replacing: "; MIB->dump();
+                   dbgs() << "     With: ");
+        MIB->setDesc(TII.get(Z80::SBC24aa));
+        MIB->getOperand(0).setImplicit();
+        MIB->getOperand(1).setImplicit();
+        MIB.addReg(DstReg, RegState::Implicit | RegState::Undef);
+        MIB.addReg(Z80::F, RegState::Implicit | getKillRegState(reuse(Z80::F)));
+        Changed = true;
       }
 
       // Update killed uses after reuse and before clobbering defs.

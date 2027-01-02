@@ -1,0 +1,43 @@
+# NOTE: Do not autogenerate
+# RUN: llc -mtriple=ez80 -run-pass=z80-machine-late-opt -verify-machineinstrs %s -o - | FileCheck %s
+
+# With carry clear, LD24r0 can become SBC HL,HL. Prefer the one-byte
+# INC/DEC when possible and keep the tied explicit operands.
+---
+name: decrement_to_zero
+tracksRegLiveness: true
+body: |
+  bb.0:
+    $uhl = LD24ri 1
+    $a = LD8r0 implicit-def dead $f
+    $uhl = LD24r0 implicit-def dead $f
+    RET24 implicit-def $spl, implicit $spl, implicit $uhl, implicit $a
+
+# CHECK-LABEL: name: decrement_to_zero
+# CHECK:       $uhl = DEC24r $uhl{{$}}
+...
+---
+name: increment_to_zero
+tracksRegLiveness: true
+body: |
+  bb.0:
+    $uhl = LD24ri -1
+    RCF implicit-def dead $f
+    $uhl = LD24r0 implicit-def dead $f
+    RET24 implicit-def $spl, implicit $spl, implicit $uhl
+
+# CHECK-LABEL: name: increment_to_zero
+# CHECK:       $uhl = INC24r $uhl{{$}}
+...
+---
+name: set_minus_one
+tracksRegLiveness: true
+body: |
+  bb.0:
+    SCF implicit-def dead $f
+    $uhl = LD24r_1 implicit-def dead $f
+    RET24 implicit-def $spl, implicit $spl, implicit $uhl
+
+# CHECK-LABEL: name: set_minus_one
+# CHECK:       SBC24aa implicit-def $uhl, implicit-def dead $f, implicit undef $uhl, implicit killed $f
+...
