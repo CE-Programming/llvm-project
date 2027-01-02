@@ -23,6 +23,7 @@
 #include "llvm/CodeGen/GlobalISel/MIPatternMatch.h"
 #include "llvm/CodeGen/GlobalISel/MachineIRBuilder.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/CodeGen/PseudoSourceValue.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/DivisionByConstantInfo.h"
@@ -2136,10 +2137,13 @@ LegalizerHelper::LegalizeResult Z80LegalizerInfo::legalizeMemIntrinsic(
   LLT LenTy = LLT::scalar(DL.getIndexSizeInBits(DstTy.getAddressSpace()));
   LenReg = MIRBuilder.buildZExtOrTrunc(LenTy, LenReg).getReg(0);
 
-  // We need to make sure the number of bytes is non-zero for this lowering to
-  // be correct.  Since we only need to lower constant-length intrinsics for
-  // now, just support those.
-  if (Opc == G_MEMCPY_INLINE || !MF.getFunction().hasOptNone()) {
+  // Outgoing byval copies run inside an already open call frame. Even at
+  // -O0, expand them inline so a memcpy libcall cannot nest frame pseudos.
+  const auto *DstPSV = MI.memoperands_empty()
+                           ? nullptr
+                           : MI.memoperands().front()->getPseudoValue();
+  bool CopyToStack = Opc == G_MEMCPY && DstPSV && DstPSV->isStack();
+  if (Opc == G_MEMCPY_INLINE || CopyToStack || !MF.getFunction().hasOptNone()) {
     if (auto ConstLen = getIConstantVRegValWithLookThrough(LenReg, MRI)) {
       // Doing something with zero bytes is a noop anyway.
       if (!ConstLen->Value) {
