@@ -734,6 +734,9 @@ bool Z80MachineLateOptimization::foldIndexedCounterPeepholes(
                       << MF.getName() << ":\n";
                PredLoadMI.dump(); ReloadMI.dump());
 
+    CPMI.clearRegisterKills(Z80::A, TRI);
+    MBB.addLiveIn(Z80::A);
+    MBB.sortUniqueLiveIns();
     ReloadMI.dropMemRefs(MF);
     ReloadMI.removeOperand(2); // displacement
     ReloadMI.setDesc(TII.get(TargetOpcode::COPY));
@@ -850,6 +853,8 @@ bool Z80MachineLateOptimization::foldIndexedCounterPeepholes(
     if (LowByteCopyMI && LowByteCopyMI->killsRegister(WideReg, TRI))
       LowByteCopyMI->clearRegisterKills(WideReg, TRI);
 
+    MBB.addLiveIn(WideReg);
+    MBB.sortUniqueLiveIns();
     ReloadI->eraseFromParent();
     Changed = true;
   }
