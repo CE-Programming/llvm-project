@@ -1,0 +1,35 @@
+# NOTE: Do not autogenerate
+# RUN: llc -mtriple=ez80 -run-pass=postrapseudos -verify-machineinstrs %s -o - | FileCheck %s
+
+# The first exchange cancels with the opening exchange of the copy.
+# The upper byte of the result comes from UDE, not the undefined UHL.
+# CHECK-LABEL: name: exchange_into_hl
+# CHECK-NOT:   EX24DE
+# CHECK:       $e = LD8yy $iyl
+# CHECK-NEXT:  $d = LD8yy $iyh
+# CHECK-NEXT:  EX24DE implicit-def $ude, implicit-def $uhl, implicit $ude, implicit undef $uhl, implicit killed $uiy, implicit-def $uhl{{$}}
+---
+name: exchange_into_hl
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ude, $uiy
+    EX24DE implicit-def dead $ude, implicit-def $uhl, implicit killed $ude, implicit undef $uhl
+    $hl = COPY $iy, implicit killed $uiy, implicit killed $uhl, implicit-def $uhl
+    RET24 implicit-def $spl, implicit $spl, implicit $uhl
+...
+
+# Preserve both the old upper byte and the unrelated live DE.
+# CHECK-LABEL: name: preserve_de
+# CHECK:       EX24DE implicit-def $ude, implicit-def $uhl, implicit $ude, implicit $uhl
+# CHECK:       $e = LD8yy $iyl
+# CHECK-NEXT:  EX24DE implicit-def $ude, implicit-def $uhl, implicit $ude, implicit $uhl, implicit-def $uhl{{$}}
+---
+name: preserve_de
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $uhl, $ude, $iyl
+    $l = COPY $iyl, implicit killed $uhl, implicit-def $uhl
+    RET24 implicit-def $spl, implicit $spl, implicit $uhl, implicit $ude
+...

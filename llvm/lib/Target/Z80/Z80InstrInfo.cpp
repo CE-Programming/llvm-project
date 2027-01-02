@@ -769,9 +769,21 @@ void Z80InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
               DstReg).addReg(SrcReg, getKillRegState(KillSrc));
       if (NeedEX) {
         auto Ex = BuildMI(MBB, MI, DL, get(ExOpc));
+        MCRegister HL = Is24Bit ? Z80::UHL : Z80::HL;
         if (Live.available(Is24Bit ? Z80::UDE : Z80::DE))
-          Ex->findRegisterUseOperand(Is24Bit ? Z80::UHL : Z80::HL, &RI)
-              ->setIsUndef();
+          Ex->findRegisterUseOperand(HL, &RI)->setIsUndef();
+
+        // A partial write to HL can carry an implicit read of the old
+        // super-register. The opening exchange already moved that value
+        // into DE (or cancelled a preceding exchange). Don't transfer the
+        // read to the closing exchange, where HL holds the old DE instead.
+        if (MI != MBB.end() && MI->isCopy() &&
+            RI.isSubRegisterEq(HL, MI->getOperand(0).getReg()) &&
+            RI.isSubRegisterEq(MI->getOperand(1).getReg(), SrcReg)) {
+          int Idx = MI->findRegisterUseOperandIdx(HL, nullptr);
+          if (Idx >= 2)
+            MI->removeOperand(Idx);
+        }
       }
     }
     return;
