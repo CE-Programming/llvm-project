@@ -4209,6 +4209,22 @@ bool llvm::foldBranchToCommonDest(BranchInst *BI, DomTreeUpdater *DTU,
     // I must be safe to execute unconditionally.
     if (!isSafeToSpeculativelyExecute(&I))
       return false;
+
+    // Folding a load into a chain of comparisons can make it unconditional.
+    // In particular, simplifyBranchOnICmpChain checks the extra condition
+    // before the switch. Keep costly loads behind the original guard.
+    if (TTI && isa<LoadInst>(I) && TTI->isExpensiveToSpeculativelyExecute(&I)) {
+      for (BasicBlock *Pred : Preds) {
+        auto *PBI = cast<BranchInst>(Pred->getTerminator());
+        auto *PC = dyn_cast<Instruction>(PBI->getCondition());
+        if (!PC || !isa<BinaryOperator, SelectInst>(PC))
+          continue;
+        ConstantComparesGatherer Cases(PC, BB->getDataLayout());
+        if (Cases.CompValue && Cases.UsedICmps > 1 && !Cases.Extra)
+          return false;
+      }
+    }
+
     SawVectorOp |= isVectorOp(I);
 
     // Account for the cost of duplicating this instruction into each

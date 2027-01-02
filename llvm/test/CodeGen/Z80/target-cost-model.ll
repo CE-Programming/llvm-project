@@ -164,6 +164,19 @@ define void @word_ops(i16 %x) {
   ret void
 }
 
+define void @split_memory(ptr %p, i32 %x, float %y) {
+; ADL-LABEL: function 'split_memory'
+; ADL: costs of RThru:10 CodeSize:6 Lat:10 SizeLat:10 for: %word = load i32
+; ADL: costs of RThru:10 CodeSize:6 Lat:10 SizeLat:10 for: %real = load float
+; ADL: costs of RThru:9 CodeSize:6 Lat:9 SizeLat:9 for: store i32
+; ADL: costs of RThru:9 CodeSize:6 Lat:9 SizeLat:9 for: store float
+  %word = load i32, ptr %p, align 1
+  %real = load float, ptr %p, align 1
+  store i32 %x, ptr %p, align 1
+  store float %y, ptr %p, align 1
+  ret void
+}
+
 define void @high_masks(i32 %x) {
 ; ADL-LABEL: function 'high_masks'
 ; ADL: costs of 2 for: %clear = and i32
