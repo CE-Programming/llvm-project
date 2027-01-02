@@ -86,14 +86,19 @@ Z80PostLegalizerCombinerImpl::Z80PostLegalizerCombinerImpl(
 bool Z80PostLegalizerCombinerImpl::matchSelectAllOnes(
     MachineInstr &MI,
     std::function<void(MachineIRBuilder &)> &MatchInfo) const {
-  if (MRI.getType(MI.getOperand(0).getReg()) == LLT::scalar(1))
+  LLT Ty = MRI.getType(MI.getOperand(0).getReg());
+  if (Ty == LLT::scalar(1))
     return false;
 
   auto True =
       getIConstantVRegValWithLookThrough(MI.getOperand(2).getReg(), MRI);
   auto False =
       getIConstantVRegValWithLookThrough(MI.getOperand(3).getReg(), MRI);
+  // select Cond, -1, 0 folds to a legal sign extension at any width.
+  // Other constants can introduce G_OR or G_ADD after legalization, when
+  // only the byte forms are legal.
   return True && False && True->Value.isAllOnes() &&
+         (Ty == LLT::scalar(8) || False->Value.isZero()) &&
          Helper.matchSelect(MI, MatchInfo);
 }
 
