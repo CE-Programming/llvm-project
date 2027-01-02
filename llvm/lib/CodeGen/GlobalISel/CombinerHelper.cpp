@@ -181,9 +181,20 @@ bool CombinerHelper::isConstantLegalOrBeforeLegalizer(const LLT Ty) const {
 
 void CombinerHelper::replaceRegWith(MachineRegisterInfo &MRI, Register FromReg,
                                     Register ToReg) const {
+  // Constraining the replacement can change its type or register class.
+  // Both definitions and uses include those attributes in their CSE profile.
+  SmallSetVector<MachineInstr *, 8> ChangedInstrs;
+  for (MachineOperand &MO : MRI.reg_nodbg_operands(ToReg))
+    ChangedInstrs.insert(MO.getParent());
+  for (MachineInstr *MI : ChangedInstrs)
+    Observer.changingInstr(*MI);
+  bool CanReplace = MRI.constrainRegAttrs(ToReg, FromReg);
+  for (MachineInstr *MI : ChangedInstrs)
+    Observer.changedInstr(*MI);
+
   Observer.changingAllUsesOfReg(MRI, FromReg);
 
-  if (MRI.constrainRegAttrs(ToReg, FromReg))
+  if (CanReplace)
     MRI.replaceRegWith(FromReg, ToReg);
   else
     Builder.buildCopy(FromReg, ToReg);
@@ -8028,7 +8039,11 @@ void CombinerHelper::applySplitBrCond(MachineInstr &MI) {
 
   auto &NewMBB = *MF.CreateMachineBasicBlock(CurMBB.getBasicBlock());
   MF.insert(NextMBB, &NewMBB);
+  for (auto I = II; I != CurMBB.end(); ++I)
+    Observer.changingInstr(*I);
   NewMBB.splice(NewMBB.begin(), &CurMBB, II, CurMBB.end());
+  for (MachineInstr &MovedMI : NewMBB)
+    Observer.changedInstr(MovedMI);
   NewMBB.transferSuccessorsAndUpdatePHIs(&CurMBB);
 
   MachineBasicBlock *CommonMBB = MI.getOperand(1).getMBB(), *SuccMBB;
@@ -8072,9 +8087,12 @@ void CombinerHelper::applySplitBrCond(MachineInstr &MI) {
   while (II != CurMBB.begin()) {
     auto PrevII = II;
     --PrevII;
-    if (canMove(*PrevII, NewMBB, SawStore))
+    if (canMove(*PrevII, NewMBB, SawStore)) {
+      // The CSE profile includes the parent block.
+      Observer.changingInstr(*PrevII);
       NewMBB.splice(NewMBB.begin(), &CurMBB, PrevII);
-    else
+      Observer.changedInstr(*PrevII);
+    } else
       II = PrevII;
   }
 }
