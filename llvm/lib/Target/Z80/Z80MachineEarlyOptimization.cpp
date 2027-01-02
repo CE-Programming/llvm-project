@@ -83,7 +83,7 @@ bool Z80MachineEarlyOptimization::runOnMachineFunction(MachineFunction &MF) {
           unsigned Cost = 0;
           MachineInstr *CallMI = nullptr;
           struct Result {
-            Register PhysReg, TrueReg, FalseReg, ResReg;
+            Register PhysReg, TrueReg, FalseReg;
           };
           SmallVector<Result, 4> Results;
           while (++I != E) {
@@ -139,7 +139,6 @@ bool Z80MachineEarlyOptimization::runOnMachineFunction(MachineFunction &MF) {
               if (Res.FalseReg.isValid())
                 break;
               Res.FalseReg = FalseReg;
-              Res.ResReg = I->getOperand(0).getReg();
               Found = true;
               break;
             }
@@ -158,6 +157,9 @@ bool Z80MachineEarlyOptimization::runOnMachineFunction(MachineFunction &MF) {
           if (CallMI && Cost < CondCallThreshold) {
             Register TempReg = MRI.createVirtualRegister(&Z80::F8RegClass);
             DebugLoc DL = MBB.findBranchDebugLoc();
+            // The conditional call now passes the fallback through the
+            // return register. Only the call block reaches the join.
+            FalseMBB->removePHIsIncomingValuesForPredecessor(MBB);
             MBB.removeSuccessor(FalseMBB);
             TII.removeBranch(MBB);
             BuildMI(&MBB, DL, TII.get(TargetOpcode::COPY), TempReg)
