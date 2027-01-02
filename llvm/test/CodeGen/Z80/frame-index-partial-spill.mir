@@ -1,0 +1,24 @@
+# NOTE: Do not autogenerate
+# RUN: llc -mtriple=ez80 -run-pass=prologepilog -verify-machineinstrs %s -o - | FileCheck %s
+
+# Only D is live at the second frame access. The spill must preserve it
+# without making E and the upper byte live across the earlier access.
+# CHECK-LABEL: name: spill_partial
+# CHECK-NOT:   PUSH24r {{.*}}$ude
+# CHECK:       $ude = LD24ri
+# CHECK:       $d = LD8go
+# CHECK:       PUSH24r undef $ude, implicit-def $spl, implicit $spl, implicit $d{{$}}
+# CHECK:       $ude = POP24r
+---
+name: spill_partial
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 1200, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ubc
+    $uiy = LD24ro %stack.0, 0
+    $d = LD8go $uiy, 3
+    $uhl = LD24ro %stack.0, 6
+    RET24 implicit-def $spl, implicit $spl, implicit $uhl, implicit $ubc, implicit $d, implicit $uiy
+...

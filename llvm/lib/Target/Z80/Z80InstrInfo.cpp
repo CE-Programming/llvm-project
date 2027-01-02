@@ -1685,10 +1685,20 @@ bool Z80InstrInfo::rewriteFrameIndex(MachineInstr &MI, unsigned FIOperandNum,
   };
 
   auto pushPhys = [&](Register Reg) {
-    assert(Reg.isPhysical());
-    applySPAdjust(
-        *BuildMI(MBB, II, DL, get(Is24Bit ? Z80::PUSH24r : Z80::PUSH16r))
-             .addReg(Reg));
+    assert(RS && Reg.isPhysical() && "expected a physical scavenger spill");
+    // A spill of one live byte must not make the other bytes live at
+    // earlier frame accesses as the scavenger walks backwards.
+    SmallVector<MCPhysReg, 3> LiveBytes;
+    for (MCPhysReg Sub : TRI.subregs(Reg))
+      if (TRI.subregs(Sub).empty() && RS->isRegUsed(Sub))
+        LiveBytes.push_back(Sub);
+    bool Partial = LiveBytes.size() != (Is24Bit ? 3u : 2u);
+    auto Push = BuildMI(MBB, II, DL, get(Is24Bit ? Z80::PUSH24r : Z80::PUSH16r))
+                    .addReg(Reg, getUndefRegState(Partial));
+    if (Partial)
+      for (MCPhysReg Sub : LiveBytes)
+        Push.addReg(Sub, RegState::Implicit);
+    applySPAdjust(*Push);
   };
   auto popPhysBeforeMI = [&](Register Reg) {
     assert(Reg.isPhysical());
