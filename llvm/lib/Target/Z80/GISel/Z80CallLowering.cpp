@@ -63,7 +63,22 @@ struct Z80OutgoingValueHandler : public CallLowering::OutgoingValueHandler {
   void assignValueToReg(Register ValVReg, Register PhysReg,
                         const CCValAssign &VA) override {
     MIB.addReg(PhysReg, RegState::Implicit);
-    MIRBuilder.buildCopy(PhysReg, ValVReg);
+    // Form the native-width value here, before the verifier sees the
+    // physical COPY. For anyext arguments insert just the low byte or word,
+    // as selectCopy would otherwise do during instruction selection.
+    LLT Ty = MRI.getType(ValVReg);
+    if (VA.getLocInfo() == CCValAssign::AExt &&
+        (Ty == LLT::scalar(8) || Ty == LLT::scalar(16)) &&
+        VA.getLocVT().getSizeInBits() > Ty.getSizeInBits()) {
+      const auto *RC = STI.is24Bit() ? &Z80::R24RegClass : &Z80::R16RegClass;
+      int64_t Sub = Ty == LLT::scalar(16) ? Z80::sub_short : Z80::sub_low;
+      auto Undef = MIRBuilder.buildInstr(TargetOpcode::IMPLICIT_DEF, {RC}, {});
+      auto Arg = MIRBuilder.buildInstr(TargetOpcode::INSERT_SUBREG, {RC},
+                                       {Undef, ValVReg, Sub});
+      MIRBuilder.buildCopy(PhysReg, Arg);
+      return;
+    }
+    MIRBuilder.buildCopy(PhysReg, extendRegister(ValVReg, VA));
   }
 
   void assignValueToAddress(Register ValVReg, Register Addr, LLT MemTy,

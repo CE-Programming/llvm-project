@@ -64,20 +64,25 @@ using namespace llvm;
 	  }
 	}
 
-        void Z80RegisterBankInfo::getInstrPartialMappingIdxs(
-            const MachineInstr &MI, const MachineRegisterInfo &MRI,
-            SmallVectorImpl<PartialMappingIdx> &OpRegBankIdx) const {
+void Z80RegisterBankInfo::getInstrPartialMappingIdxs(
+    const MachineInstr &MI, const MachineRegisterInfo &MRI,
+    SmallVectorImpl<PartialMappingIdx> &OpRegBankIdx) const {
+  for (unsigned Idx = 0, E = MI.getNumOperands(); Idx != E; ++Idx) {
+    const MachineOperand &MO = MI.getOperand(Idx);
+    if (!MO.isReg() || !MO.getReg()) {
+      OpRegBankIdx[Idx] = PMI_None;
+      continue;
+    }
 
-  unsigned NumOperands = MI.getNumOperands();
-	  for (unsigned Idx = 0; Idx < NumOperands; ++Idx) {
-	    auto &MO = MI.getOperand(Idx);
-	    if (!MO.isReg() || !MO.getReg())
-	      OpRegBankIdx[Idx] = PMI_None;
-	    else
-	      OpRegBankIdx[Idx] =
-	          getPartialMappingIdxForType(MRI.getType(MO.getReg()));
-	  }
-	}
+    // INSERT_SUBREG for narrow call arguments can have class-constrained
+    // registers without a generic type. Use their register width instead.
+    Register Reg = MO.getReg();
+    LLT Ty = MRI.getType(Reg);
+    if (!Ty.isValid())
+      Ty = LLT::scalar(getSizeInBits(Reg, MRI, *MRI.getTargetRegisterInfo()));
+    OpRegBankIdx[Idx] = getPartialMappingIdxForType(Ty);
+  }
+}
 
         bool Z80RegisterBankInfo::getInstrValueMapping(
             const MachineInstr &MI,
