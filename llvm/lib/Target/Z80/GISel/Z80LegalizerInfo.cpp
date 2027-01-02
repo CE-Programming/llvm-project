@@ -811,7 +811,7 @@ Z80LegalizerInfo::legalizeBitwise(LegalizerHelper &Helper, MachineInstr &MI,
     if (!OptSize && (Size == 16 || (Subtarget.is24Bit() && Size == 24))) {
       Helper.MIRBuilder.buildSub(
           DstReg, Helper.MIRBuilder.buildConstant(LLT::scalar(Size), -1),
-          MI.getOperand(1).getReg());
+          LHSReg);
       MI.eraseFromParent();
       return LegalizerHelper::Legalized;
     }
