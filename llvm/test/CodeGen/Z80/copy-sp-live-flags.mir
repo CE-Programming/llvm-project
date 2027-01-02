@@ -104,3 +104,42 @@ body: |
     $ude = COPY $spl
     RET24 implicit $ude, implicit-def $spl, implicit $spl
 ...
+
+# No incoming HL value to save. The only stack adjustment before the
+# ADD is the optional flag save.
+---
+name: sp_to_bc_dead_hl
+tracksRegLiveness: true
+# CHECK-LABEL: name: sp_to_bc_dead_hl
+# CHECK-NOT: PUSH
+# CHECK: {{\$u?hl}} = LD{{16|24}}ri 0
+# CHECK-NEXT: {{\$u?hl}} = ADD{{16|24}}as
+# ADL-NEXT: PUSH24r killed $uhl
+# ADL: $ubc = POP24r
+# SHORT-NEXT: $c = LD8gg killed $l
+# SHORT-NEXT: $b = LD8gg $h
+# CHECK-NOT: EX{{16|24}}sa
+# CHECK: RET{{16|24}}
+body: |
+  bb.0:
+    $ubc = COPY $spl
+    RET24 implicit $ubc, implicit-def $spl, implicit $spl
+...
+---
+name: sp_to_bc_dead_hl_live_flags
+tracksRegLiveness: true
+# CHECK-LABEL: name: sp_to_bc_dead_hl_live_flags
+# CHECK: PUSH{{16|24}}AF
+# CHECK-NOT: PUSH
+# ADL: $uhl = LD24ri 3
+# SHORT: $hl = LD16ri 2
+# CHECK: {{.*}} = ADD{{16|24}}as
+# CHECK-NOT: EX{{16|24}}sa
+# CHECK: POP{{16|24}}AF
+# CHECK: RET{{16|24}}
+body: |
+  bb.0:
+    liveins: $f
+    $ubc = COPY $spl
+    RET24 implicit $ubc, implicit $f, implicit-def $spl, implicit $spl
+...

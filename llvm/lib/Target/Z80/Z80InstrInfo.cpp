@@ -884,13 +884,21 @@ void Z80InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
       }
       applySPAdjust(*SaveAF);
     }
-    MCRegister PopReg, ExReg;
+    MCRegister PopReg, CopyReg, ExReg;
     if (DstReg == Z80::UBC || DstReg == Z80::BC) {
-      PopReg = DstReg;
-      DstReg = Is24Bit ? Z80::UHL : Z80::HL;
-      applySPAdjust(
-          *BuildMI(MBB, MI, DL, get(Is24Bit ? Z80::PUSH24r : Z80::PUSH16r))
-               .addReg(DstReg));
+      // Only save HL and exchange it back if its old value is live.
+      // Otherwise compute SP in HL and copy the result directly to BC.
+      MCRegister HL = Is24Bit ? Z80::UHL : Z80::HL;
+      if (MBB.getParent()->getRegInfo().tracksLiveness() &&
+          Live.available(HL)) {
+        CopyReg = DstReg;
+      } else {
+        PopReg = DstReg;
+        applySPAdjust(
+            *BuildMI(MBB, MI, DL, get(Is24Bit ? Z80::PUSH24r : Z80::PUSH16r))
+                 .addReg(HL));
+      }
+      DstReg = HL;
     } else if (DstReg == Z80::UDE || DstReg == Z80::DE) {
       ExReg = DstReg;
       DstReg = Is24Bit ? Z80::UHL : Z80::HL;
@@ -910,7 +918,9 @@ void Z80InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                            (SaveFlags ? SlotSize : 0));
     BuildMI(MBB, MI, DL, get(SrcReg == Z80::SPL ? Z80::ADD24as : Z80::ADD16as),
             DstReg).addReg(DstReg)->addRegisterDead(Z80::F, &getRegisterInfo());
-    if (PopReg) {
+    if (CopyReg) {
+      copyPhysReg(MBB, MI, DL, CopyReg, DstReg, /*KillSrc=*/true);
+    } else if (PopReg) {
       BuildMI(MBB, MI, DL, get(Is24Bit ? Z80::EX24sa : Z80::EX16sa), DstReg)
           .addReg(DstReg);
       applySPAdjust(*BuildMI(MBB, MI, DL,
