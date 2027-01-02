@@ -65,6 +65,7 @@
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/CGData/CodeGenDataReader.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
+#include "llvm/CodeGen/LiveRegUnits.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/CodeGen/MachineOptimizationRemarkEmitter.h"
 #include "llvm/CodeGen/Passes.h"
@@ -1142,6 +1143,7 @@ bool MachineOutliner::outline(
         // instruction. It also updates call site information for moved
         // code.
         SmallSet<Register, 2> UseRegs, DefRegs;
+        LiveRegUnits LiveUses(*STI.getRegisterInfo());
         // Copy over the defs in the outlined range.
         // First inst in outlined range <-- Anything that's defined in this
         // ...                           .. range has to be added as an
@@ -1153,6 +1155,7 @@ bool MachineOutliner::outline(
                  Last = std::next(CallInst.getReverse());
              Iter != Last; Iter++) {
           MachineInstr *MI = &*Iter;
+          LiveUses.stepBackward(*MI);
           SmallSet<Register, 2> InstrUseRegs;
           for (MachineOperand &MOP : MI->operands()) {
             // Skip over anything that isn't a register.
@@ -1184,11 +1187,15 @@ bool MachineOutliner::outline(
               MachineOperand::CreateReg(I, true, /* isDef = true */
                                         true /* isImp = true */));
 
-        for (const Register &I : UseRegs)
-          // If it's a exposed use, add it to the call instruction.
+        for (const Register &I : UseRegs) {
+          // A sequence can define every part of a register without ever
+          // defining it by name (e.g. H and L before a use of HL). Keep
+          // the use if any of its register units is still live on entry.
+          if (I.isPhysical() && LiveUses.available(I))
+            continue;
           CallInst->addOperand(
-              MachineOperand::CreateReg(I, false, /* isDef = false */
-                                        true /* isImp = true */));
+              MachineOperand::CreateReg(I, /*isDef=*/false, /*isImp=*/true));
+        }
       }
 
       // Erase from the point after where the call was inserted up to, and

@@ -1,0 +1,52 @@
+# NOTE: Do not autogenerate
+# RUN: llc -mtriple=ez80 -run-pass=machine-outliner -z80-machine-outliner-min-sequence-bytes=11 -verify-machineinstrs -o - %s | FileCheck %s
+
+# Both bytes of HL are defined inside the first sequence. In the second
+# sequence only H is defined, so the call still needs the incoming L.
+--- |
+  define void @both() minsize nounwind { ret void }
+  define void @partial() minsize nounwind { ret void }
+...
+---
+name: both
+tracksRegLiveness: true
+# CHECK-LABEL: name: both
+# CHECK:       CALL24 @OUTLINED_FUNCTION_
+# CHECK-NOT:   implicit $hl
+# CHECK:       CALL24 @OUTLINED_FUNCTION_
+# CHECK-NOT:   implicit $hl
+# CHECK:       RET24
+body: |
+  bb.0:
+    liveins: $uiy
+    $l = LD8go $uiy, 0
+    $h = LD8go $uiy, 1
+    $de = LD16ri -1
+    OR8ar undef $a, implicit-def $a, implicit-def $f, implicit undef $a
+    SBC16ao killed $de, implicit-def $hl, implicit-def $f, implicit $hl, implicit $f
+    $l = LD8go $uiy, 0
+    $h = LD8go $uiy, 1
+    $de = LD16ri -1
+    OR8ar undef $a, implicit-def $a, implicit-def $f, implicit undef $a
+    SBC16ao killed $de, implicit-def $hl, implicit-def $f, implicit $hl, implicit $f
+    RET24 implicit-def $spl, implicit $spl, implicit $hl
+...
+---
+name: partial
+tracksRegLiveness: true
+# CHECK-LABEL: name: partial
+# CHECK:       CALL24 @OUTLINED_FUNCTION_{{[0-9]+}}, {{.*}}implicit $hl
+# CHECK:       CALL24 @OUTLINED_FUNCTION_{{[0-9]+}}, {{.*}}implicit $hl
+body: |
+  bb.0:
+    liveins: $uiy, $hl
+    $h = LD8go $uiy, 3
+    $ubc = LD24ri 123456
+    $de = LD16ri 42
+    $hl = ADD16ao $hl, $de, implicit-def $f
+    $h = LD8go $uiy, 3
+    $ubc = LD24ri 123456
+    $de = LD16ri 42
+    $hl = ADD16ao $hl, $de, implicit-def $f
+    RET24 implicit-def $spl, implicit $spl, implicit $hl
+...
