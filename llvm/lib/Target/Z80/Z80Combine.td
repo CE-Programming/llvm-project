@@ -150,6 +150,16 @@ def z80_mul_by_3 : GICombineRule<
   (apply (G_ADD $twice, $x, $x),
          (G_ADD $dst, $twice, $x))>;
 
+// narrow_binop distributes a truncation across a single-use logic op before
+// legalization, so hoisting the logic back across truncations would cycle.
+def z80_hoist_logic_op_with_same_opcode_hands : GICombineRule<
+  (defs root:$root, instruction_steps_matchdata:$info),
+  (match (wip_match_opcode G_AND, G_OR, G_XOR):$root,
+         [{ return !getOpcodeDef(TargetOpcode::G_TRUNC,
+                                 ${root}->getOperand(1).getReg(), MRI) &&
+                   Helper.matchHoistLogicOpWithSameOpcodeHands(*${root}, ${info}); }]),
+  (apply [{ Helper.applyBuildInstructionSteps(*${root}, ${info}); }])>;
+
 def Z80PreLegalizerCombiner
     : GICombiner<"Z80PreLegalizerCombinerImpl", [
         and_ext, and_or_disjoint_mask, cast_combines, combine_ext_or_trunc,
@@ -159,7 +169,7 @@ def Z80PreLegalizerCombiner
         z80_div_rem_to_divrem,
         flip_cmp_cond,
         flip_setcc_cond, form_bitfield_extract, funnel_shift,
-        funnel_shift_combines, hoist_logic_op_with_same_opcode_hands,
+        funnel_shift_combines, z80_hoist_logic_op_with_same_opcode_hands,
         z80_identity_combines, z80_intdiv_combines, known_bits_simplifications,
         load_or_combine, lower_is_power_of_two, merge_of_x_and_undef,
         merge_of_x_and_zero, merge_unmerge, mulh_combines, z80_mul_by_3,
