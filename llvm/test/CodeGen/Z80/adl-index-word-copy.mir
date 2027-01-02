@@ -26,8 +26,8 @@ tracksRegLiveness: true
 # CHECK-LABEL: name: to_index
 # CHECK: PUSH24r undef $uhl
 # CHECK-NEXT: CFI_INSTRUCTION adjust_cfa_offset 3
-# CHECK-NEXT: $uiy = POP24r
-# CHECK-NEXT: CFI_INSTRUCTION adjust_cfa_offset -3
+# CHECK-NEXT: $uiy = POP24r {{.*}}implicit-def $uiy
+# CHECK-NEXT: CFI_INSTRUCTION adjust_cfa_offset -3{{$}}
 body: |
   bb.0:
     liveins: $hl

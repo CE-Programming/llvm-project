@@ -855,8 +855,12 @@ MachineInstr *TargetInstrInfo::foldMemoryOperand(MachineInstr &MI,
 /// operands from MI to the replacement instruction.
 static void transferImplicitOperands(MachineInstr *MI,
                                      const TargetRegisterInfo *TRI) {
+  // A stack-based copy can end in a CFA adjustment. The CFI directive
+  // describes the preceding instruction and cannot take register operands.
   MachineBasicBlock::iterator CopyMI = MI;
-  --CopyMI;
+  do {
+    --CopyMI;
+  } while (CopyMI->isCFIInstruction());
 
   Register DstReg = MI->getOperand(0).getReg();
   for (const MachineOperand &MO : MI->implicit_operands()) {
